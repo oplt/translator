@@ -1,0 +1,69 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration
+local.properties
+
+# Signing secrets
+*.jks
+*.keystore
+keystore.properties
+
+# Downloaded AI models
+app/src/main/assets/models/
+*.onnx
+*.bin
+*.tflite
+*.mlmodel
+
+# Local native binaries
+app/libs/*.aar
+!app/libs/sherpa-onnx-1.12.20.aar
+app/src/main/jniLibs/
+*.so
+
+# Outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Logs
+*.log
+# Kotlin and Android Studio
+.kotlin/
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/**/usage.statistics.xml
+.idea/**/dictionaries/
+.idea/**/shelf/
+.idea/**/httpRequests/
+
+# Crash reports and temporary files
+hs_err_pid*.log
+replay_pid*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Platform file-manager metadata
+.DS_Store?
+Thumbs.db
+Desktop.ini

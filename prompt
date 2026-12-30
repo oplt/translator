@@ -1,0 +1,61 @@
+# LiveCaption — Development Instructions
+
+## Stack
+- Kotlin, Jetpack Compose, Material 3
+- Single-module MVVM with lightweight Clean Architecture
+- Kotlin Coroutines, Flow, StateFlow
+- AudioRecord, Silero VAD, Sherpa-ONNX, multilingual Whisper
+- Google ML Kit on-device translation
+- Jetpack DataStore
+- Manual dependency injection
+- Android microphone foreground service
+- Minimum SDK 29
+- Package: com.livecaption.app
+
+## Requirements
+- Continuous audio capture while speech recognition and translation run asynchronously.
+- 16 kHz mono PCM16 audio.
+- Support partial and final captions with stable segment IDs and revision numbers.
+- Display original and translated text simultaneously.
+- Default languages: Dutch to English; support Turkish and other compatible languages.
+- No backend, accounts, API keys, analytics or persistent audio recordings.
+- Download models on demand and verify integrity.
+- Bound all queues, buffers and caption history.
+- Prevent duplicate captions and stale translation results.
+- Handle permissions, cancellation, audio interruptions and resource cleanup.
+- Foreground microphone service owns the active recording session.
+- Use application-scoped repositories and explicit lifecycle ownership.
+- No silent cloud fallback.
+
+## Coding rules
+- Read existing files before implementation.
+- Implement only the requested file unless explicitly authorized otherwise.
+- Preserve existing interfaces and package names.
+- Use real, verified library APIs; never invent Sherpa-ONNX methods or dependency coordinates.
+- Prefer immutable data classes and sealed interfaces.
+- Keep Android dependencies outside the domain layer.
+- No unnecessary abstractions or dependencies.
+- No blocking inference or network operations on the main thread.
+- Report unresolved dependencies and API incompatibilities.
+- Run relevant Gradle checks when dependencies are available.
+
+Act as a senior Android and edge-AI engineer. Audit and integrate the entire LiveCaption project according above mentioned framework.
+
+1. Inspect all source files, Gradle configuration, native libraries and model manifests.
+2. Resolve incompatible interfaces, missing imports, invalid dependencies and invented library APIs.
+3. Verify Sherpa-ONNX model compatibility and ML Kit language support.
+4. Trace the complete microphone-to-caption-to-translation pipeline.
+5. Verify continuous audio capture during inference and translation.
+6. Fix concurrency issues, unbounded buffers, duplicate captions, stale translations and memory leaks.
+7. Validate microphone foreground-service permissions and lifecycle behavior.
+8. Verify that audio and transcripts are not persistently stored or transmitted externally.
+9. Run:
+   - ./gradlew assembleDebug
+   - ./gradlew testDebugUnitTest
+   - ./gradlew lintDebug
+10. Run instrumentation tests if a device or emulator is available.
+11. Fix all actionable build and test failures.
+
+Do not introduce a backend, cloud inference, unnecessary dependencies or architectural complexity.
+
+Return a concise report covering changed files, build results, remaining blockers, performance risks and physical-device testing instructions.

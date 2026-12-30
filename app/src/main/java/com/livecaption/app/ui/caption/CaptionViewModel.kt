@@ -1,0 +1,42 @@
+package com.livecaption.app.ui.caption
+
+import java.io.IOException
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.livecaption.app.di.AppContainer
+import com.livecaption.app.domain.model.Language
+import com.livecaption.app.domain.model.SessionState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class CaptionViewModel : ViewModel() {
+    private val repository = AppContainer.captionRepository
+    private val settings = AppContainer.settingsRepository
+    private val ready = AppContainer.modelManager.changes.map {
+        withContext(Dispatchers.IO) {
+            try { AppContainer.modelManager.loadManifest().all { AppContainer.modelManager.isInstalled(it.id) } }
+            catch (_: IOException) { false }
+        }
+    }
+    val state = combine(repository.captions, repository.sessionState, repository.audioLevel,
+        settings.settings, ready) { captions, session, level, preferences, modelsReady ->
+        CaptionUiState(captions.takeLast(preferences.captionHistoryLimit), session,
+            preferences.sourceLanguage, preferences.targetLanguage, level, modelsReady, preferences)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CaptionUiState())
+
+    fun clear() { viewModelScope.launch { repository.clearHistory() } }
+    fun changeLanguages(source: Language, target: Language) {
+        if (AppContainer.isSessionActive() || target != Language.ENGLISH || source !in Language.ALL) return
+        viewModelScope.launch {
+            try { settings.update { it.copy(sourceLanguage = source, targetLanguage = target) } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                repository.setSessionState(SessionState.RecoverableError(
+                    com.livecaption.app.core.AppError.ResourceFailure("settings", e.message ?: "Cannot save languages")))
+            }
+        }
+    }
+}

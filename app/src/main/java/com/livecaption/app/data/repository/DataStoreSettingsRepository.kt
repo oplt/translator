@@ -1,0 +1,92 @@
+package com.livecaption.app.data.repository
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.livecaption.app.domain.model.Language
+import com.livecaption.app.domain.model.UserSettings
+import com.livecaption.app.domain.repository.SettingsRepository
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "livecaption_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
+/**
+ * SettingsRepository backed by a singleton Preferences DataStore.
+ * - Corrupt preferences are replaced with empty preferences (defaults apply)
+ * - Language tags are validated against Language.ALL
+ * - Updates are atomic via DataStore.edit
+ */
+class DataStoreSettingsRepository(private val context: Context) : SettingsRepository {
+
+    private object Keys {
+        val SOURCE_LANG = stringPreferencesKey("source_lang")
+        val TARGET_LANG = stringPreferencesKey("target_lang")
+        val FONT_SIZE = intPreferencesKey("font_size_sp")
+        val SHOW_ORIGINAL = booleanPreferencesKey("show_original")
+        val TRANSLATE_PARTIALS = booleanPreferencesKey("translate_partials")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val HISTORY_LIMIT = intPreferencesKey("history_limit")
+    }
+
+    override val settings: Flow<UserSettings> = context.settingsDataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { prefs -> prefs.toUserSettings() }
+
+    override suspend fun updateSettings(settings: UserSettings) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SOURCE_LANG] = settings.sourceLanguage.bcp47Tag
+            prefs[Keys.TARGET_LANG] = settings.targetLanguage.bcp47Tag
+            prefs[Keys.FONT_SIZE] = settings.fontSizeSp
+            prefs[Keys.SHOW_ORIGINAL] = settings.showOriginalText
+            prefs[Keys.TRANSLATE_PARTIALS] = settings.translatePartials
+            prefs[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+            prefs[Keys.HISTORY_LIMIT] = settings.captionHistoryLimit
+        }
+    }
+
+    override suspend fun update(transform: (UserSettings) -> UserSettings) {
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs.toUserSettings()
+            val updated = transform(current)
+            prefs[Keys.SOURCE_LANG] = updated.sourceLanguage.bcp47Tag
+            prefs[Keys.TARGET_LANG] = updated.targetLanguage.bcp47Tag
+            prefs[Keys.FONT_SIZE] = updated.fontSizeSp
+            prefs[Keys.SHOW_ORIGINAL] = updated.showOriginalText
+            prefs[Keys.TRANSLATE_PARTIALS] = updated.translatePartials
+            prefs[Keys.KEEP_SCREEN_ON] = updated.keepScreenOn
+            prefs[Keys.HISTORY_LIMIT] = updated.captionHistoryLimit
+        }
+    }
+
+    private fun Preferences.toUserSettings(): UserSettings {
+        val default = UserSettings.DEFAULT
+        val sourceTag = this[Keys.SOURCE_LANG] ?: default.sourceLanguage.bcp47Tag
+        val targetTag = this[Keys.TARGET_LANG] ?: default.targetLanguage.bcp47Tag
+        val source = Language.fromTag(sourceTag) ?: default.sourceLanguage
+        val target = Language.fromTag(targetTag)?.takeIf { it.supportsTranslation } ?: default.targetLanguage
+        val fontSize = (this[Keys.FONT_SIZE] ?: default.fontSizeSp).coerceIn(10, 32)
+        val historyLimit = (this[Keys.HISTORY_LIMIT] ?: default.captionHistoryLimit).coerceIn(10, 500)
+        return UserSettings(
+            sourceLanguage = source,
+            targetLanguage = target,
+            fontSizeSp = fontSize,
+            showOriginalText = this[Keys.SHOW_ORIGINAL] ?: default.showOriginalText,
+            translatePartials = this[Keys.TRANSLATE_PARTIALS] ?: default.translatePartials,
+            keepScreenOn = this[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
+            captionHistoryLimit = historyLimit
+        )
+    }
+}
