@@ -1,6 +1,7 @@
 package com.livecaption.app.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -9,10 +10,16 @@ import com.livecaption.app.domain.model.SessionState
 import com.livecaption.app.ui.caption.*
 import com.livecaption.app.ui.models.*
 import com.livecaption.app.ui.settings.*
+import com.livecaption.app.ui.theme.Theme
 
 @Composable
-fun AppNavigation(onStartRequested: () -> Unit, onPauseRequested: () -> Unit,
-    onResumeRequested: () -> Unit, onStopRequested: () -> Unit) {
+fun AppNavigation(
+    onStartRequested: () -> Unit,
+    onPauseRequested: () -> Unit,
+    onResumeRequested: () -> Unit,
+    onStopRequested: () -> Unit,
+    onOpenAppSettings: () -> Unit = {}
+) {
     var page by rememberSaveable { mutableStateOf("captions") }
     val captions: CaptionViewModel = viewModel()
     val models: ModelViewModel = viewModel()
@@ -21,14 +28,49 @@ fun AppNavigation(onStartRequested: () -> Unit, onPauseRequested: () -> Unit,
     val modelState by models.state.collectAsStateWithLifecycle()
     val preferences by settings.settings.collectAsStateWithLifecycle()
     val error by settings.error.collectAsStateWithLifecycle()
-    BackHandler(enabled = page != "captions") { page = "captions" }
-    when (page) {
-        "models" -> ModelScreen(modelState,
-            state.sessionState == SessionState.Listening || state.sessionState == SessionState.Preparing ||
-                state.sessionState == SessionState.Paused || state.sessionState == SessionState.Stopping,
-            models::download, models::delete, models::cancelDownload, { page = "captions" })
-        "settings" -> SettingsScreen(preferences, error, settings::update, { page = "captions" })
-        else -> CaptionScreen(state, onStartRequested, onPauseRequested, onResumeRequested, onStopRequested,
-            captions::clear, { page = "settings" }, { page = "models" }, captions::changeLanguages)
+
+    val useDarkTheme = isSystemInDarkTheme() || preferences.darkCaptionSurface
+    val sessionActive = state.sessionState == SessionState.Listening ||
+        state.sessionState == SessionState.Preparing ||
+        state.sessionState == SessionState.Paused ||
+        state.sessionState == SessionState.Stopping
+
+    Theme(darkTheme = useDarkTheme) {
+        BackHandler(enabled = page != "captions") { page = "captions" }
+        when (page) {
+            "models" -> ModelScreen(
+                state = modelState,
+                sessionActive = sessionActive,
+                onDownload = models::download,
+                onDelete = models::delete,
+                onCancel = models::cancelDownload,
+                onBack = { page = "captions" },
+                onDownloadAll = models::downloadAll
+            )
+            "settings" -> SettingsScreen(
+                settings = preferences,
+                error = error,
+                onUpdate = settings::update,
+                onBack = { page = "captions" },
+                modelState = modelState,
+                sessionActive = sessionActive,
+                onDownloadModel = models::download,
+                onDeleteModel = models::delete,
+                onCancelDownload = models::cancelDownload
+            )
+            else -> CaptionScreen(
+                state = state,
+                onStart = onStartRequested,
+                onPause = onPauseRequested,
+                onResume = onResumeRequested,
+                onStop = onStopRequested,
+                onClear = captions::clear,
+                onOpenSettings = { page = "settings" },
+                onOpenModels = { page = "models" },
+                onChangeLanguages = captions::changeLanguages,
+                onChangeFontSize = captions::changeFontSize,
+                onOpenAppSettings = onOpenAppSettings
+            )
+        }
     }
 }

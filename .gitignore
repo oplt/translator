@@ -67,3 +67,4 @@ replay_pid*.log
 .DS_Store?
 Thumbs.db
 Desktop.ini
+.codegraph

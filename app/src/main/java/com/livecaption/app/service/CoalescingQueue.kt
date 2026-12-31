@@ -16,9 +16,11 @@ internal class CoalescingQueue<T>(private val capacity: Int, private val keyOf: 
             return@synchronized true
         }
         if (pending.size >= capacity) return@synchronized false
-        if (!keys.trySend(key).isSuccess) return@synchronized false
+        // Sending can resume a waiting collector inline, so publish the value first.
         pending[key] = value
-        true
+        if (keys.trySend(key).isSuccess) return@synchronized true
+        pending.remove(key)
+        false
     }
 
     val items = flow {

@@ -1,11 +1,12 @@
 package com.livecaption.app.ui.caption
 
-import java.io.IOException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.livecaption.app.core.AppError
 import com.livecaption.app.di.AppContainer
 import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -28,15 +29,37 @@ class CaptionViewModel : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CaptionUiState())
 
     fun clear() { viewModelScope.launch { repository.clearHistory() } }
+
     fun changeLanguages(source: Language, target: Language) {
         if (AppContainer.isSessionActive() || target != Language.ENGLISH || source !in Language.ALL) return
         viewModelScope.launch {
-            try { settings.update { it.copy(sourceLanguage = source, targetLanguage = target) } }
-            catch (e: CancellationException) { throw e }
+            try {
+                settings.update { current ->
+                    val updatedRecent = (listOf(source.bcp47Tag) + current.recentSourceLanguages)
+                        .distinct()
+                        .take(4)
+                    current.copy(
+                        sourceLanguage = source,
+                        targetLanguage = target,
+                        recentSourceLanguages = updatedRecent
+                    )
+                }
+            } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 repository.setSessionState(SessionState.RecoverableError(
-                    com.livecaption.app.core.AppError.ResourceFailure("settings", e.message ?: "Cannot save languages")))
+                    AppError.ResourceFailure("settings", e.message ?: "Cannot save languages")))
             }
+        }
+    }
+
+    fun changeFontSize(deltaSp: Int) {
+        viewModelScope.launch {
+            try {
+                settings.update { current ->
+                    current.copy(fontSizeSp = (current.fontSizeSp + deltaSp).coerceIn(10, 32))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Non-fatal UI preference tweak */ }
         }
     }
 }

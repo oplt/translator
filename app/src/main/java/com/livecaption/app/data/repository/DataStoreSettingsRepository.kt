@@ -39,6 +39,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val TRANSLATE_PARTIALS = booleanPreferencesKey("translate_partials")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val HISTORY_LIMIT = intPreferencesKey("history_limit")
+        val DARK_CAPTION_SURFACE = booleanPreferencesKey("dark_caption_surface")
+        val RECENT_SOURCE_LANGS = stringPreferencesKey("recent_source_langs")
     }
 
     override val settings: Flow<UserSettings> = context.settingsDataStore.data
@@ -54,6 +56,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.TRANSLATE_PARTIALS] = settings.translatePartials
             prefs[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
             prefs[Keys.HISTORY_LIMIT] = settings.captionHistoryLimit
+            prefs[Keys.DARK_CAPTION_SURFACE] = settings.darkCaptionSurface
+            prefs[Keys.RECENT_SOURCE_LANGS] = settings.recentSourceLanguages.joinToString(",")
         }
     }
 
@@ -68,6 +72,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.TRANSLATE_PARTIALS] = updated.translatePartials
             prefs[Keys.KEEP_SCREEN_ON] = updated.keepScreenOn
             prefs[Keys.HISTORY_LIMIT] = updated.captionHistoryLimit
+            prefs[Keys.DARK_CAPTION_SURFACE] = updated.darkCaptionSurface
+            prefs[Keys.RECENT_SOURCE_LANGS] = updated.recentSourceLanguages.joinToString(",")
         }
     }
 
@@ -79,6 +85,13 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val target = Language.fromTag(targetTag)?.takeIf { it.supportsTranslation } ?: default.targetLanguage
         val fontSize = (this[Keys.FONT_SIZE] ?: default.fontSizeSp).coerceIn(10, 32)
         val historyLimit = (this[Keys.HISTORY_LIMIT] ?: default.captionHistoryLimit).coerceIn(10, 500)
+        val recent = this[Keys.RECENT_SOURCE_LANGS]
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { tag -> tag.isNotEmpty() && Language.fromTag(tag) != null }
+            ?.distinct()
+            ?.take(4)
+            ?: emptyList()
         return UserSettings(
             sourceLanguage = source,
             targetLanguage = target,
@@ -86,7 +99,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             showOriginalText = this[Keys.SHOW_ORIGINAL] ?: default.showOriginalText,
             translatePartials = this[Keys.TRANSLATE_PARTIALS] ?: default.translatePartials,
             keepScreenOn = this[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
-            captionHistoryLimit = historyLimit
+            captionHistoryLimit = historyLimit,
+            darkCaptionSurface = this[Keys.DARK_CAPTION_SURFACE] ?: default.darkCaptionSurface,
+            recentSourceLanguages = recent
         )
     }
 }

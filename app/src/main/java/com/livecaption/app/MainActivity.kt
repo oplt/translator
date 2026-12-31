@@ -3,16 +3,20 @@ package com.livecaption.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,12 +30,13 @@ import com.livecaption.app.ui.theme.Theme
 /**
  * Compose entry point.
  * - Edge-to-edge layout
- * - Runtime RECORD_AUDIO and POST_NOTIFICATIONS permission handling
+ * - Runtime RECORD_AUDIO and POST_NOTIFICATIONS permission handling with rationale
  * - Starts CaptionService only from an explicit visible user action
  */
 class MainActivity : ComponentActivity() {
 
     private var pendingStartAfterPermission by mutableStateOf(false)
+    private var showMicRationale by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -43,7 +48,8 @@ class MainActivity : ComponentActivity() {
             startCaptionService()
         }
         if (!audioGranted) AppContainer.captionRepository.setSessionState(
-            SessionState.FatalError(AppError.MicrophonePermissionDenied))
+            SessionState.FatalError(AppError.MicrophonePermissionDenied)
+        )
         pendingStartAfterPermission = false
     }
 
@@ -52,28 +58,63 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            Theme {
-                val sessionState by AppContainer.captionRepository.sessionState
-                    .collectAsStateWithLifecycle()
+            val sessionState by AppContainer.captionRepository.sessionState
+                .collectAsStateWithLifecycle()
 
-                LaunchedEffect(sessionState) {
-                    if (sessionState is SessionState.FatalError) {
-                        // Stop service on fatal error
-                        stopService(Intent(this@MainActivity, CaptionService::class.java))
-                    }
+            LaunchedEffect(sessionState) {
+                if (sessionState is SessionState.FatalError) {
+                    stopService(Intent(this@MainActivity, CaptionService::class.java))
                 }
-
-                AppNavigation(
-                    onStartRequested = { requestPermissionsAndStart() },
-                    onPauseRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_PAUSE) },
-                    onResumeRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_RESUME) },
-                    onStopRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_STOP) }
-                )
             }
+
+            if (showMicRationale) {
+                Theme {
+                    AlertDialog(
+                        onDismissRequest = { showMicRationale = false },
+                        title = { Text("Microphone access") },
+                        text = {
+                            Text(
+                                "LiveCaption needs microphone access to hear speech and generate captions on your device. Audio is processed locally in memory and never leaves your phone."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showMicRationale = false
+                                    launchMissingPermissions()
+                                }
+                            ) {
+                                Text("Allow microphone")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showMicRationale = false }) {
+                                Text("Not now")
+                            }
+                        }
+                    )
+                }
+            }
+
+            AppNavigation(
+                onStartRequested = { requestPermissionsAndStart() },
+                onPauseRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_PAUSE) },
+                onResumeRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_RESUME) },
+                onStopRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_STOP) },
+                onOpenAppSettings = { openAppSettings() }
+            )
         }
     }
 
     private fun requestPermissionsAndStart() {
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            showMicRationale = true
+            return
+        }
+        launchMissingPermissions()
+    }
+
+    private fun launchMissingPermissions() {
         val missing = buildList {
             if (!hasPermission(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -91,6 +132,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        startActivity(intent)
+    }
+
     private fun startCaptionService() {
         val intent = Intent(this, CaptionService::class.java).apply {
             action = com.livecaption.app.service.NotificationHelper.ACTION_START
@@ -98,8 +147,11 @@ class MainActivity : ComponentActivity() {
         try {
             ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
-            AppContainer.captionRepository.setSessionState(SessionState.FatalError(
-                AppError.ResourceFailure("foreground service", e.message ?: "Cannot start")))
+            AppContainer.captionRepository.setSessionState(
+                SessionState.FatalError(
+                    AppError.ResourceFailure("foreground service", e.message ?: "Cannot start")
+                )
+            )
         }
     }
 
