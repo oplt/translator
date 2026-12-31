@@ -5,7 +5,7 @@ import com.livecaption.app.core.AppError
 import com.livecaption.app.data.audio.AudioRecorder
 import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.domain.engine.SpeechRecognizer
-import com.livecaption.app.domain.engine.SpeechTranslationEngine
+import com.livecaption.app.domain.engine.TextTranslationEngine
 import com.livecaption.app.domain.model.*
 import com.livecaption.app.domain.repository.CaptionRepository
 import kotlinx.coroutines.*
@@ -21,7 +21,7 @@ class CaptionPipeline(
     private val stopCapture: () -> Unit,
     private val recognizer: SpeechRecognizer,
     private val stabilizer: CaptionStabilizer,
-    private val translator: SpeechTranslationEngine,
+    private val translator: TextTranslationEngine,
     private val captionRepository: CaptionRepository,
     private val settingsProvider: suspend () -> UserSettings,
     private val scope: CoroutineScope,
@@ -44,15 +44,13 @@ class CaptionPipeline(
         metrics?.start()
         val started = metrics?.now() ?: 0L
         modelVerificationMs?.let { metrics?.sample("model_verification_ms", it) }
-        val priority = if (recognizer === translator) InferencePriority() else null
         val recognition = CoalescingQueue<SpeechSegment>(
             AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY, metrics, "recognition",
             isPartial = { !it.isFinal },
             prioritizeFinals = true,
             maxBytes = AppConfig.RECOGNITION_QUEUE_MAX_BYTES,
             bytesOf = { it.samples.size * AppConfig.BYTES_PER_SAMPLE },
-            onDequeued = partialPacer::dequeued,
-            onFinalEnqueued = priority?.let { it::finalQueued }
+            onDequeued = partialPacer::dequeued
         ) { it.segmentId }
         var overloaded = false
         var rejectedFinal = false
@@ -67,7 +65,7 @@ class CaptionPipeline(
             require(settings.targetLanguage == Language.ENGLISH) { "Translation target must be English" }
             captionRepository.setSessionState(SessionState.Listening)
             coroutineScope {
-                val translations = CaptionTranslation(translator, captionRepository, priority, metrics, this)
+                val translations = CaptionTranslation(translator, captionRepository, metrics, this)
                 launch {
                     try {
                         segmentSource(sessionId).collect { segment ->
@@ -99,36 +97,39 @@ class CaptionPipeline(
                     var lastPublishedSegment: String? = null
                     try {
                         recognition.items.collect { segment ->
-                            try {
-                                if (obsoletePartial(segment, recognition)) return@collect
-                                val result = if (priority != null) {
-                                    priority.recognize(segment.isFinal) { recognize(segment) }
-                                } else recognize(segment)
-                                if (result == null) {
-                                    metrics?.count("recognition_partial_skipped")
-                                    return@collect
-                                }
-                                if (obsoletePartial(segment, recognition)) return@collect
-                                if (segment.isFinal) metrics?.count("final_segments_decoded")
-                                val caption = stabilizer.stabilize(result, settings.targetLanguage) ?: return@collect
-                                captionRepository.upsertCaption(caption)
-                                val published = metrics?.now() ?: 0L
-                                if (lastPublishedSegment != segment.segmentId) {
-                                    metrics?.elapsed("speech_start_to_first_caption_ms", segment.speechStartedNanos, published)
-                                    lastPublishedSegment = segment.segmentId
-                                }
-                                if (segment.isFinal) {
-                                    metrics?.elapsed("endpoint_to_final_caption_ms", segment.endpointNanos, published)
-                                    metrics?.count("final_captions_published")
-                                }
-                                translations.submit(caption, segment, published, settings.translatePartials)
-                            } finally {
-                                if (segment.isFinal) priority?.finalFinished()
+                            if (obsoletePartial(segment, recognition)) return@collect
+                            val result = recognize(segment)
+                            // A queued final must not hide text that has already been decoded.
+                            if (!segment.isFinal && recognition.hasPendingPartial(segment.segmentId)) {
+                                metrics?.count("recognition_partial_stale")
+                                return@collect
+                            }
+                            if (segment.isFinal) metrics?.count("final_segments_decoded")
+                            val caption = stabilizer.stabilize(result, settings.targetLanguage)
+                            if (caption == null) {
+                                if (segment.isFinal) captionRepository.discardPartial(
+                                    segment.sessionId, segment.segmentId, segment.revision
+                                )
+                                return@collect
+                            }
+                            captionRepository.upsertCaption(caption)
+                            val published = metrics?.now() ?: 0L
+                            if (lastPublishedSegment != segment.segmentId) {
+                                metrics?.elapsed("speech_start_to_first_caption_ms", segment.speechStartedNanos, published)
+                                lastPublishedSegment = segment.segmentId
+                            }
+                            if (segment.isFinal) {
+                                metrics?.elapsed("endpoint_to_final_caption_ms", segment.endpointNanos, published)
+                                metrics?.count("final_captions_published")
+                            }
+                            // A queued final will translate the complete phrase.
+                            if (segment.isFinal || !recognition.hasPending(segment.segmentId)) {
+                                translations.submit(caption, published, settings.translatePartials)
                             }
                         }
                     } finally { translations.close() }
                 }
-                launch { translations.run() }
+                launch { translations.run(warmUp = settings.sourceLanguage != settings.targetLanguage) }
             }
             check(!overloaded) {
                 if (rejectedFinal) "Speech recognition fell behind. Some recent speech could not be captioned."
@@ -149,8 +150,19 @@ class CaptionPipeline(
                         AppError.ResourceFailure("speech model cleanup", e.message ?: "Cannot release speech model")
                     ))
                 }
+                try { translator.release() } catch (e: Exception) {
+                    captionRepository.setSessionState(SessionState.FatalError(
+                        AppError.ResourceFailure("translation model cleanup", e.message ?: "Cannot release translation model")
+                    ))
+                }
                 recognition.cancel()
                 stabilizer.clearAll()
+                // A cancelled or timed-out drain must not leave translations pending forever.
+                captionRepository.captions.value.filter {
+                    it.sessionId == sessionId && it.translationStatus == TranslationStatus.PENDING
+                }.forEach {
+                    captionRepository.updateTranslation(it.sessionId, it.segmentId, it.revision, "", TranslationStatus.FAILED)
+                }
                 captionRepository.setAudioLevel(0f)
                 metrics?.elapsed("session_duration_ms", started)
                 metrics?.finish(sessionId)

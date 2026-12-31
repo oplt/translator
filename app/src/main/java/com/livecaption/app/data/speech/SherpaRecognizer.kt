@@ -9,19 +9,19 @@ import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.engine.SpeechRecognizer
-import com.livecaption.app.domain.engine.SpeechTranslationEngine
 import com.livecaption.app.domain.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** One model allocation; transcription and English speech translation serialize native access. */
+/** Offline Whisper transcription. */
 class SherpaRecognizer(
     private val encoderPath: String, private val decoderPath: String, private val tokensPath: String,
     private val metrics: SessionMetrics? = null,
-    private val numThreads: Int = AppConfig.ASR_NUM_THREADS
-) : SpeechRecognizer, SpeechTranslationEngine {
+    private val numThreads: Int = AppConfig.ASR_NUM_THREADS,
+    private val tailPaddingFrames: Int = AppConfig.WHISPER_TAIL_PADDING_FRAMES
+) : SpeechRecognizer {
     init { require(numThreads in 1..8) }
 
     private val mutex = Mutex()
@@ -37,7 +37,7 @@ class SherpaRecognizer(
                 featConfig = FeatureConfig(sampleRate = AppConfig.SAMPLE_RATE_HZ, featureDim = 80),
                 modelConfig = OfflineModelConfig(
                     whisper = OfflineWhisperModelConfig(encoder = encoderPath, decoder = decoderPath,
-                        language = language.bcp47Tag, task = "transcribe"),
+                        language = language.bcp47Tag, task = "transcribe", tailPaddings = tailPaddingFrames),
                     tokens = tokensPath, numThreads = numThreads
                 )
             ))
@@ -46,24 +46,14 @@ class SherpaRecognizer(
     }
 
     override suspend fun recognize(segment: SpeechSegment): RecognitionResult = mutex.withLock {
-        val text = decode(segment, "transcribe")
+        val text = decode(segment)
         RecognitionResult(segment.sessionId, segment.segmentId, segment.revision, text,
             segment.startTimestampMs, segment.endTimestampMs, requireNotNull(preparedLanguage), segment.isFinal)
     }
 
-    override suspend fun translate(segment: SpeechSegment, source: Language, target: Language): String = mutex.withLock {
-        require(target == Language.ENGLISH) { "Whisper supports translation into English only" }
-        require(source == preparedLanguage) { "Translation source does not match the active session" }
-        decode(segment, "translate")
-    }
-
-    private suspend fun decode(segment: SpeechSegment, task: String): String = withContext(Dispatchers.Default) {
+    private suspend fun decode(segment: SpeechSegment): String = withContext(Dispatchers.Default) {
         val rec = recognizer ?: throw RecognitionException(AppError.ModelUnavailable("whisper", "Not prepared"))
         require(segment.samples.size <= AppConfig.SAMPLE_RATE_HZ * AppConfig.MAX_SEGMENT_DURATION_MS / 1000)
-        val config = rec.config
-        rec.setConfig(config.copy(modelConfig = config.modelConfig.copy(
-            whisper = config.modelConfig.whisper.copy(task = task)
-        )))
         val stream = rec.createStream()
         try {
             stream.acceptWaveform(FloatArray(segment.samples.size) { segment.samples[it] / 32768f }, AppConfig.SAMPLE_RATE_HZ)
@@ -72,10 +62,9 @@ class SherpaRecognizer(
                 rec.decode(stream)
             } finally {
                 val elapsed = metrics?.now() ?: 0L
-                val stage = if (task == "translate") "translation" else "recognition"
                 val kind = if (segment.isFinal) "final" else "partial"
-                metrics?.elapsed("${stage}_${kind}_decode_ms", started, elapsed)
-                if (started != 0L) metrics?.count("${stage}_${kind}_decoded_audio_ms", segment.durationMs)
+                metrics?.elapsed("recognition_${kind}_decode_ms", started, elapsed)
+                if (started != 0L) metrics?.count("recognition_${kind}_decoded_audio_ms", segment.durationMs)
             }
             rec.getResult(stream).text.trim()
         } finally { stream.release() }

@@ -1,0 +1,11 @@
+Bergamot WebAssembly and its generated JavaScript are from Mozilla Translate,
+revision 14fdf57e323e532c3e11c75618e676c96d93df00, supplied under MPL 2.0.
+
+Artifact source:
+https://github.com/mozilla/translate/tree/14fdf57e323e532c3e11c75618e676c96d93df00/js
+
+Engine source:
+https://github.com/browsermt/bergamot-translator
+
+Language model source and notices:
+https://github.com/mozilla/firefox-translations-models

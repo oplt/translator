@@ -10,6 +10,51 @@ import org.junit.Test
 
 class SpeechSegmenterTest {
     @Test
+    fun forcedCutOverlapDoesNotTriggerDecodeBeforeEnoughNewAudio() {
+        val segmenter = SpeechSegmenter("s", SegmentationProfile(
+            retainShortContinuation = true, forcedCutOverlapMs = 320
+        ))
+        val window = ShortArray(512) { 42 }
+        while (segmenter.accept(window, true).none { it.isFinal }) { }
+
+        repeat(9) { assertTrue(segmenter.accept(window, true).isEmpty()) }
+        val partial = segmenter.accept(window, true).single()
+        assertFalse(partial.isFinal)
+        assertEquals(320L + 320L, partial.durationMs)
+        assertEquals(640L, segmenter.flush()!!.durationMs)
+    }
+
+    @Test
+    fun continuousLiveSpeechProducesFinalsWithoutWaitingForSilence() {
+        val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH)) { null }
+        val finals = (0 until 320).flatMap {
+            segmenter.accept(ShortArray(512) { 100 }, true)
+        }.filter { it.isFinal }
+
+        assertTrue(finals.size >= 2)
+        assertTrue(finals.all { it.forcedCut && it.durationMs <= 5_000 })
+        assertTrue(finals[1].startTimestampMs < finals[0].endTimestampMs)
+    }
+
+    @Test
+    fun shortDutchPhraseFinalizesWithin320MsOfSilence() {
+        val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH))
+        repeat(6) { segmenter.accept(ShortArray(512) { 100 }, true) }
+        val results = (0 until 10).flatMap { segmenter.accept(ShortArray(512), false) }
+        assertEquals(1, results.count { it.isFinal })
+        assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun silenceDoesNotTriggerRedundantPartialDecodes() {
+        val segmenter = SpeechSegmenter("s")
+        repeat(10) { segmenter.accept(ShortArray(512) { 100 }, true) }
+        val results = (0 until 20).flatMap { segmenter.accept(ShortArray(512), false) }
+        assertEquals(1, results.size)
+        assertTrue(results.single().isFinal)
+    }
+
+    @Test
     fun silenceDoesNotEmitCaptions() {
         val segmenter = SpeechSegmenter("s")
         repeat(1_000) { assertTrue(segmenter.accept(ShortArray(512), false).isEmpty()) }

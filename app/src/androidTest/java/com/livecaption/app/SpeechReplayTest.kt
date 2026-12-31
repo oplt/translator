@@ -40,7 +40,8 @@ class SpeechReplayTest {
                 tuning.getDouble("threshold").toFloat(), tuning.getInt("min_speech_ms"),
                 tuning.getInt("min_silence_ms"), tuning.getInt("pre_roll_ms"),
                 tuning.getBoolean("retain_short_continuation"),
-                tuning.optInt("forced_cut_overlap_ms", 0)
+                tuning.optInt("forced_cut_overlap_ms", 0),
+                tuning.optInt("max_segment_ms", AppConfig.MAX_SEGMENT_DURATION_MS)
             )
             val manager = ModelManager(context)
             check(manager.isInstalled("silero-vad")) { "Install or repair the verified Silero model before replay." }
@@ -50,7 +51,8 @@ class SpeechReplayTest {
             val detector = VoiceActivityDetector(File(modelRoot, "silero-vad/silero_vad.onnx").path, profile = profile)
             val recognizer = if (vadOnly) null else SherpaRecognizer(
                 modelFiles[0].path, modelFiles[1].path, modelFiles[2].path,
-                numThreads = tuning.getInt("threads")
+                numThreads = tuning.getInt("threads"),
+                tailPaddingFrames = tuning.optInt("whisper_tail_padding_frames", AppConfig.WHISPER_TAIL_PADDING_FRAMES)
             )
             val rows = JSONArray()
             val cases = config.getJSONArray("fixtures")

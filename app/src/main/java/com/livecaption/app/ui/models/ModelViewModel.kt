@@ -14,10 +14,8 @@ data class ModelUiState(
     val progress: ModelManager.DownloadProgress? = null,
     val error: String? = null
 ) {
-    val allInstalled: Boolean get() {
-        val required = models.filter { it.required }
-        return required.isNotEmpty() && required.all { it.id in installed }
-    }
+    val allInstalled: Boolean get() = models.isNotEmpty() && models.all { it.id in installed }
+    val installedCount: Int get() = models.count { it.id in installed }
     val totalSizeMb: Long get() = models.sumOf { m -> m.files.sumOf { it.sizeBytes ?: 0L } } / 1_000_000L
 }
 
@@ -52,9 +50,9 @@ class ModelViewModel : ViewModel() {
         }
     }
 
-    fun downloadAll() {
+    fun downloadAll(ids: List<String>) {
         if (downloadJob?.isActive == true || AppContainer.isSessionActive()) return
-        val missing = _state.value.models.filter { it.id !in _state.value.installed }.map { it.id }
+        val missing = ids.filter { it !in _state.value.installed }
         if (missing.isEmpty()) return
         downloadJob = viewModelScope.launch {
             for (id in missing) {

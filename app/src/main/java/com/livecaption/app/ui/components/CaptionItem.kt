@@ -49,16 +49,8 @@ fun CaptionItem(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Primary text: English translation when available, or original text for English speech / fallback
-            if (translation != null && !isSameLanguage) {
-                Text(
-                    text = translation,
-                    fontSize = fontSizeSp.sp,
-                    lineHeight = (fontSizeSp * 1.38f).sp,
-                    fontWeight = if (isLatest) FontWeight.SemiBold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            } else if (showOriginal || isSameLanguage || translation == null) {
+            // Keep the source in place as translation arrives underneath it.
+            if (showOriginal || isSameLanguage || translation == null) {
                 Text(
                     text = caption.originalText,
                     fontSize = fontSizeSp.sp,
@@ -68,12 +60,12 @@ fun CaptionItem(
                 )
             }
 
-            // Secondary text: original recognized speech underneath when English translation is shown
-            if (showOriginal && !isSameLanguage && translation != null) {
+            if (!isSameLanguage && translation != null) {
+                val translationFontSize = if (showOriginal) secondaryFontSize else fontSizeSp
                 Text(
-                    text = caption.originalText,
-                    fontSize = secondaryFontSize.sp,
-                    lineHeight = (secondaryFontSize * 1.35f).sp,
+                    text = translation,
+                    fontSize = translationFontSize.sp,
+                    lineHeight = (translationFontSize * 1.35f).sp,
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

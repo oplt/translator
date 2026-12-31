@@ -8,7 +8,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phonelink
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
@@ -82,7 +81,7 @@ fun SettingsScreen(
             SettingsSection("Captions", Icons.Filled.ClosedCaption) {
                 SettingSwitch(
                     label = "Show original text",
-                    subtitle = "Display recognized speech below the English translation",
+                    subtitle = "Display recognized speech above the English translation",
                     checked = settings.showOriginalText,
                     onChange = { checked -> onUpdate { it.copy(showOriginalText = checked) } }
                 )
@@ -141,7 +140,7 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     SettingSwitch(
                         label = "Prefer quality speech model",
-                        subtitle = "Uses a larger offline model when installed. Standard Whisper Tiny INT8 is the fallback.",
+                        subtitle = "Uses Whisper Base when installed. Switch off to use faster Whisper Tiny.",
                         checked = settings.preferQualityModel,
                         onChange = { checked -> onUpdate { it.copy(preferQualityModel = checked) } }
                     )
@@ -203,20 +202,6 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            }
-
-            // 5. Privacy and about
-            SettingsSection("Privacy and about", Icons.Filled.Lock) {
-                Text(
-                    text = "Audio is held only in bounded memory buffers. Captions disappear when the app process ends or you clear them. Only settings and downloaded models persist—no accounts, cloud inference, or telemetry.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Whisper translates Dutch, Turkish, and other supported speech into English. Other translation targets are unavailable.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             Spacer(Modifier.height(16.dp))

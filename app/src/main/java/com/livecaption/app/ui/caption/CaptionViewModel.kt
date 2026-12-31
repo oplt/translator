@@ -16,9 +16,10 @@ import kotlinx.coroutines.withContext
 class CaptionViewModel : ViewModel() {
     private val repository = AppContainer.captionRepository
     private val settings = AppContainer.settingsRepository
-    private val ready = AppContainer.modelManager.changes.map {
+    private val ready = combine(settings.settings.map { it.sourceLanguage }.distinctUntilChanged(),
+        AppContainer.modelManager.changes) { source, _ ->
         withContext(Dispatchers.IO) {
-            try { AppContainer.modelManager.loadManifest().all { AppContainer.modelManager.isInstalled(it.id) } }
+            try { AppContainer.modelManager.modelsNeededFor(source).all { AppContainer.modelManager.isInstalled(it.id) } }
             catch (_: IOException) { false }
         }
     }

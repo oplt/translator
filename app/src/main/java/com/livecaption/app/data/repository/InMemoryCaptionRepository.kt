@@ -66,6 +66,16 @@ class InMemoryCaptionRepository : CaptionRepository {
         }
     }
 
+    override suspend fun discardPartial(sessionId: String, segmentId: String, finalRevision: Int) {
+        synchronized(lock) {
+            val key = keyOf(sessionId, segmentId)
+            val partial = activePartials[key] ?: return
+            if (partial.revision >= finalRevision) return
+            activePartials.remove(key)
+            publish()
+        }
+    }
+
     override suspend fun updateTranslation(
         sessionId: String,
         segmentId: String,

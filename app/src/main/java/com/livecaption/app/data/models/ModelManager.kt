@@ -3,6 +3,7 @@ package com.livecaption.app.data.models
 import android.content.Context
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.core.AppError
+import com.livecaption.app.domain.model.Language
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,7 +36,10 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
         val files: List<FileSpec>,
         val required: Boolean = true,
         val tier: String = "standard"
-    )
+    ) {
+        fun isNeededFor(source: Language): Boolean =
+            required || id == "bergamot-${source.bcp47Tag}-en"
+    }
     data class FileSpec(val name: String, val sha256: String, val url: String? = null, val sizeBytes: Long? = null)
     sealed interface DownloadProgress {
         data class InProgress(val bytesDownloaded: Long, val totalBytes: Long?) : DownloadProgress
@@ -112,11 +116,15 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
             ?: asrModels.first { isInstalled(it.id) }
     }
 
-    suspend fun <T> withInstalledModels(block: () -> T): T = mutex.withLock {
-        check(loadManifest().filter { it.required }.all { isInstalled(it.id) }) {
-            "Download or repair the speech models first"
+    fun modelsNeededFor(source: Language): List<ModelSpec> =
+        loadManifest().filter { it.isNeededFor(source) }
+
+    suspend fun <T> withInstalledModels(source: Language, block: (List<ModelSpec>) -> T): T = mutex.withLock {
+        val needed = modelsNeededFor(source)
+        check(needed.all { isInstalled(it.id) }) {
+            "Download or repair the offline models for ${source.displayName} first"
         }
-        block()
+        block(needed)
     }
 
     fun downloadModel(modelId: String): Flow<DownloadProgress> = flow {

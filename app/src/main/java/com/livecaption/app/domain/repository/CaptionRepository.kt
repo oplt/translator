@@ -28,6 +28,9 @@ interface CaptionRepository {
      */
     suspend fun upsertCaption(caption: Caption)
 
+    /** Retract a partial superseded by an empty final, preserving newer revisions and finals. */
+    suspend fun discardPartial(sessionId: String, segmentId: String, finalRevision: Int)
+
     /**
      * Update translation fields only if the stored caption's revision
      * exactly matches [revision].

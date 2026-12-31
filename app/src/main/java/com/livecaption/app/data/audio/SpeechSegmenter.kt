@@ -10,7 +10,7 @@ class SpeechSegmenter(
     private val profile: SegmentationProfile = SegmentationProfile(),
     private val partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS }
 ) {
-    private val maxSamples = AppConfig.SAMPLE_RATE_HZ * AppConfig.MAX_SEGMENT_DURATION_MS / 1000
+    private val maxSamples = profile.maxSegmentSamples
     private val buffer = ShortArray(maxSamples)
     private val preRoll = ArrayDeque<ShortArray>()
     private var preRollSize = 0
@@ -46,6 +46,8 @@ class SpeechSegmenter(
                 start = position - overlap.size
                 overlap.copyInto(buffer, 0)
                 size = overlap.size
+                // Retained context was already decoded; pace snapshots using new audio.
+                lastPartial = size
             } else {
                 start = position - preRollSize
                 preRoll.forEach { it.copyInto(buffer, size); size += it.size }
@@ -74,7 +76,7 @@ class SpeechSegmenter(
                     null
                 }
                 reset()
-            } else if (confirmed) {
+            } else if (confirmed && speech) {
                 val interval = partialIntervalMs()
                 if (interval != null && size - lastPartial >= AppConfig.SAMPLE_RATE_HZ * interval / 1000) {
                     results += snapshot(false)

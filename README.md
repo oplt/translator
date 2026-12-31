@@ -2,7 +2,7 @@
 
 Android 10+ app for continuous bilingual microphone captions. Kotlin, Compose Material 3, coroutines, DataStore and application-scoped repositories; no backend, accounts, API keys, analytics or telemetry SDKs.
 
-Multilingual Whisper Tiny INT8 runs through Sherpa-ONNX for transcription and **speech translation into English only**. Dutch and Turkish are default supported source choices, alongside English, German, French, Spanish, Italian and Portuguese. ML Kit was removed because its SDK metrics conflict with the required zero-telemetry policy. Other translation targets are not offered.
+Multilingual Whisper runs through Sherpa-ONNX for transcription. Download the optional **Whisper Base Multilingual (INT8)** model (161 MB) in Settings for better recognition, or use Whisper Tiny for lower CPU and memory use. Mozilla Bergamot translates the displayed caption text into English on device. Dutch and Turkish are default supported source choices, alongside English, German, French, Spanish, Italian and Portuguese. ML Kit was removed because its SDK metrics conflict with the required zero-telemetry policy. Other translation targets are not offered.
 
 ## Build
 
@@ -29,7 +29,7 @@ The release APK is unsigned. Configure your own signing credentials outside sour
 
 ## Models and privacy
 
-Open **Models** and explicitly download both models before starting. The manifest in `app/src/main/assets/models.json` pins file names, HTTPS URLs, exact sizes and SHA-256 hashes. Whisper files use an immutable publisher revision. Silero uses the official Sherpa-compatible export with a pinned digest. Models install in app-private storage after verification, and are rehashed before a session starts. Interrupted downloads leave no installed partial model. No system archive extraction is used.
+Download Whisper, Silero, and the Bergamot pack for your source language under **Settings → Offline models** or on the **Models** screen before starting. English captions only need the speech models. Previously installed speech models can be reused. The manifest in `app/src/main/assets/models.json` pins file names, HTTPS URLs, exact sizes and SHA-256 hashes. Whisper files use an immutable publisher revision. Silero uses the official Sherpa-compatible export with a pinned digest. Models install in app-private storage after verification, and are rehashed before a session starts. Interrupted downloads leave no installed partial model. No system archive extraction is used.
 
 Only settings and models persist. Audio, captions and translation work stay in bounded memory; captions disappear on process death or Clear. Cloud backup and device transfer are excluded. The app's only network code downloads requested models; downloads reveal the normal connection metadata to their hosts. After downloading, airplane mode supports captioning and English translation.
 
@@ -37,9 +37,9 @@ Only settings and models persist. Audio, captions and translation work stay in b
 
 All Kotlin app sources live under `app/src/main/java/com/livecaption/app/`. The domain contracts contain no Android imports. Root script copies have been removed.
 
-The non-exported microphone foreground service owns one session. One AudioRecord collector supplies 16 kHz mono PCM16 frames to Silero in exact 512-sample windows. A bounded segmenter retains pre-roll, emits full partial snapshots with stable segment IDs and increasing revisions, and finalizes on silence or a ten-second limit.
+The non-exported microphone foreground service owns one session. One AudioRecord collector supplies 16 kHz mono PCM16 frames to Silero in exact 512-sample windows. A bounded segmenter retains pre-roll, emits full partial snapshots with stable segment IDs and increasing revisions, and finalizes on silence or a five-second live limit to publish captions during continuous speech. Bergamot loads when listening starts so the first translation can reuse the loaded model.
 
-Recognition and translation have separate bounded workers. Queued revisions coalesce per segment. They share one locked native Whisper model allocation. Translation results must match the stored session and revision. If recognition falls behind beyond queue capacity, the session reports an error and stops; translation saturation marks the affected translation failed while preserving the original caption. Finalized source text is immutable and caption history is bounded.
+Recognition and translation have separate bounded workers. Queued revisions coalesce per segment. Whisper transcribes audio and Bergamot translates the displayed text without a second speech decode. Translation results must match the stored session and revision. If recognition falls behind beyond queue capacity, the session reports an error and stops; translation saturation marks the affected translation failed while preserving the original caption. Finalized source text is immutable and caption history is bounded.
 
 Pause and Stop stop capture and drain queued finals for up to 15 seconds before cancellation. Native calls already in progress must finish before safe resource release, so wall-clock cleanup can exceed that drain interval. Destruction cancels work and joins resource cleanup in application scope before releasing the session guard. The service never restarts capture after process death. Permission loss, read failures and Android microphone silencing stop the session with a visible error.
 

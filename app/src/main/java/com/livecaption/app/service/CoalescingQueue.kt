@@ -14,7 +14,6 @@ internal class CoalescingQueue<T>(
     private val maxBytes: Int = Int.MAX_VALUE,
     private val bytesOf: (T) -> Int = { 0 },
     private val onDequeued: ((Long) -> Unit)? = null,
-    private val onFinalEnqueued: (() -> Unit)? = null,
     private val keyOf: (T) -> String
 ) {
     private data class Entry<T>(val value: T, val bytes: Int, val partial: Boolean, val enqueued: Long)
@@ -51,7 +50,6 @@ internal class CoalescingQueue<T>(
         bytes += size - (replaced?.bytes ?: 0)
         metrics?.sample("${name}_queue_depth", pending.size.toLong())
         if (prioritizeFinals) metrics?.sample("${name}_queue_bytes", bytes.toLong())
-        if (!partial && previous?.partial != false) onFinalEnqueued?.invoke()
         // Publish before waking a receiver that can resume inline.
         ready.trySend(Unit)
         true
@@ -99,6 +97,8 @@ internal class CoalescingQueue<T>(
     }
 
     fun hasPending(key: String): Boolean = synchronized(lock) { key in pending }
+
+    fun hasPendingPartial(key: String): Boolean = synchronized(lock) { pending[key]?.partial == true }
 
     val items = flow {
         for (signal in ready) {

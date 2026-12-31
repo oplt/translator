@@ -66,6 +66,32 @@ class CaptionRepositoryTest {
     }
 
     @Test
+    fun emptyFinalRetractionOnlyRemovesAnOlderPartialInTheSameSession() = runBlocking {
+        repository.upsertCaption(caption(revision = 3))
+        repository.upsertCaption(caption(sessionId = "s2", revision = 0))
+        repository.discardPartial("s1", "seg1", 2)
+        repository.discardPartial("s1", "seg1", 3)
+        assertTrue(repository.isRevisionCurrent("s1", "seg1", 3))
+
+        repository.discardPartial("s1", "seg1", 4)
+
+        assertFalse(repository.isRevisionCurrent("s1", "seg1", 3))
+        assertEquals("s2", repository.captions.value.single().sessionId)
+    }
+
+    @Test
+    fun emptyFinalRetractionPreservesFinalizedCaptionAndItsTranslation() = runBlocking {
+        repository.upsertCaption(caption(
+            revision = 1, isFinal = true, translated = "hello", status = TranslationStatus.COMPLETED
+        ))
+
+        repository.discardPartial("s1", "seg1", 2)
+
+        assertEquals("hallo", repository.captions.value.single().originalText)
+        assertEquals("hello", repository.captions.value.single().translatedText)
+    }
+
+    @Test
     fun finalizedHistoryIsBounded() = runBlocking {
         for (i in 0 until AppConfig.MAX_CAPTION_HISTORY_SIZE + 25) {
             repository.upsertCaption(

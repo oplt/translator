@@ -1,6 +1,10 @@
 package com.livecaption.app
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,6 +50,27 @@ class CaptionScreenTest {
         sourceLanguage = sourceLanguage, targetLanguage = targetLanguage,
         isFinal = isFinal, translationStatus = status
     )
+
+    @Test
+    fun originalStaysAboveItalicTranslationWithoutMovingWhenItArrives() {
+        val caption = mutableStateOf(sampleCaption(translated = null, status = TranslationStatus.PENDING))
+        composeRule.setContent {
+            Theme { CaptionItem(caption.value, fontSizeSp = 20, showOriginal = true) }
+        }
+        val originalTop = composeRule.onNodeWithText("hallo").fetchSemanticsNode().boundsInRoot.top
+        composeRule.runOnIdle {
+            caption.value = caption.value.copy(translatedText = "hello", translationStatus = TranslationStatus.COMPLETED)
+        }
+        val original = composeRule.onNodeWithText("hallo").fetchSemanticsNode().boundsInRoot
+        val translation = composeRule.onNodeWithText("hello").fetchSemanticsNode().boundsInRoot
+        assertEquals(originalTop, original.top, 0.1f)
+        assertTrue(translation.top >= original.bottom)
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("hello").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(layouts)
+        }
+        assertEquals(FontStyle.Italic, layouts.single().layoutInput.style.fontStyle)
+    }
 
     @Test
     fun bilingualCaptionRendersBothLanguages() {

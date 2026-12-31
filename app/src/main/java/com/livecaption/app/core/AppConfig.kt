@@ -19,10 +19,12 @@ object AppConfig {
 
     // VAD thresholds (Silero VAD typical defaults)
     const val VAD_THRESHOLD = 0.5f
-    const val VAD_MIN_SPEECH_DURATION_MS = 250
-    const val VAD_MIN_SILENCE_DURATION_MS = 500
+    const val VAD_MIN_SPEECH_DURATION_MS = 160
+    const val VAD_MIN_SILENCE_DURATION_MS = 320
     const val VAD_PRE_ROLL_MS = 200
     const val VAD_FORCED_CUT_OVERLAP_MS = 320
+    // Five seconds of trailing feature padding gives Whisper room to end the decode.
+    const val WHISPER_TAIL_PADDING_FRAMES = 500
     const val ASR_NUM_THREADS = 2
     const val MAX_ASR_THREADS = 4
 
@@ -30,13 +32,12 @@ object AppConfig {
     const val PARTIAL_DECODE_INTERVAL_MS = 300
     const val LOW_RAM_PARTIAL_DECODE_INTERVAL_MS = 600
     const val MAX_PARTIAL_DECODE_INTERVAL_MS = 2_000
-    const val FINAL_DECODE_INTERVAL_MS = 1_000
 
-    // Maximum segment length before forced finalization (10 seconds)
+    // Live finalization limit and hard input limit for the offline recognizer.
+    const val LIVE_SEGMENT_DURATION_MS = 5_000
     const val MAX_SEGMENT_DURATION_MS = 10_000
-    const val MAX_SEGMENT_FRAMES = MAX_SEGMENT_DURATION_MS / FRAME_DURATION_MS
 
-    // Wait for a stable partial caption before asking for speech translation.
+    // Wait for a stable partial caption before translating it.
     const val TRANSLATION_DEBOUNCE_MS = 400
 
     // Bounded queue capacities

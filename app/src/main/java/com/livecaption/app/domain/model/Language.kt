@@ -1,6 +1,6 @@
 package com.livecaption.app.domain.model
 
-/** Whisper source languages; its only translation target is English. */
+/** Supported caption source languages and English translation target. */
 data class Language(
     val bcp47Tag: String,
     val displayName: String,

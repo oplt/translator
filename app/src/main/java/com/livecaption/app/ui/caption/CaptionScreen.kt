@@ -402,7 +402,7 @@ private fun FirstRunEmptyState(onOpenModels: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                SetupStep(number = 1, text = "Download the offline speech models (one-time)")
+                SetupStep(number = 1, text = "Download the offline models (one-time)")
                 SetupStep(number = 2, text = "Allow microphone access")
                 SetupStep(number = 3, text = "Start listening and read live captions")
                 Button(

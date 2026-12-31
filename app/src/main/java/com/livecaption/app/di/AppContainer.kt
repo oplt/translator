@@ -13,6 +13,8 @@ import com.livecaption.app.data.models.ModelManager
 import com.livecaption.app.data.repository.DataStoreSettingsRepository
 import com.livecaption.app.data.repository.InMemoryCaptionRepository
 import com.livecaption.app.data.speech.AsrThreadTuner
+import com.livecaption.app.data.translation.BergamotTranslator
+import com.livecaption.app.domain.engine.TextTranslationEngine
 import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.data.speech.SherpaRecognizer
 import com.livecaption.app.domain.repository.CaptionRepository
@@ -90,7 +92,7 @@ object AppContainer {
             val initialSettings = settingsRepository.settings.first()
             val measure = Log.isLoggable(METRICS_TAG, Log.DEBUG)
             val verificationStart = if (measure) System.nanoTime() else 0L
-            modelManager.withInstalledModels {
+            modelManager.withInstalledModels(initialSettings.sourceLanguage) { needed ->
                 val verificationMs = if (measure) (System.nanoTime() - verificationStart) / 1_000_000 else null
                 val metrics = if (measure) SessionMetrics(
                     { true }, { Log.d(METRICS_TAG, it) }, cpuMillis = Process::getElapsedCpuTime
@@ -128,6 +130,15 @@ object AppContainer {
                     metrics,
                     numThreads = numThreads
                 )
+                val translation = needed.firstOrNull { it.type == "translation" }
+                val translator = if (translation == null) {
+                    TextTranslationEngine { error("English captions do not require translation") }
+                } else {
+                    val directory = File(modelsDir, translation.id)
+                    BergamotTranslator(appContext, translation.files.associate {
+                        it.name.substringBefore('.') to File(directory, it.name)
+                    })
+                }
                 CaptionPipeline(
                     segmentSource = { session ->
                         vad.segments(session, recorder.frames().onEach {
@@ -137,9 +148,9 @@ object AppContainer {
                     stopCapture = recorder::stop,
                     resetCapture = recorder::reset,
                     recognizer = recognizer,
-                    stabilizer = CaptionStabilizer(), translator = recognizer,
+                    stabilizer = CaptionStabilizer(), translator = translator,
                     captionRepository = captionRepository,
-                    settingsProvider = { settingsRepository.settings.first() }, scope = scope,
+                    settingsProvider = { initialSettings }, scope = scope,
                     metrics = metrics, modelVerificationMs = verificationMs, partialPacer = pacer
                 )
             }

@@ -15,7 +15,7 @@ data class UserSettings(
     val darkCaptionSurface: Boolean = false,
     val recentSourceLanguages: List<String> = emptyList(),
     val noisyEnvironment: Boolean = false,
-    val preferQualityModel: Boolean = false,
+    val preferQualityModel: Boolean = true,
     val asrThreadsOverride: Int = 0
 ) {
     init {

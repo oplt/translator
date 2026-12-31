@@ -21,10 +21,16 @@ class CaptionStabilizer {
 
     @Synchronized
     fun stabilize(result: RecognitionResult, targetLanguage: com.livecaption.app.domain.model.Language): Caption? {
+        val key = "${result.sessionId}:${result.segmentId}"
+        val existing = latestBySegment[key]
+        if (existing != null && (result.revision <= existing.revision || existing.isFinal)) return null
+
         val rawText = normalizeWhitespace(result.text)
-        val prevFinal = if (result.isFinal) lastFinalBySession[result.sessionId] else null
-        val normalizedText = if (
-            result.isFinal &&
+        val prevFinal = lastFinalBySession[result.sessionId]
+        val normalizedText = if (rawText.isEmpty() && result.isFinal) {
+            // The displayed partial has already had overlap removed.
+            existing?.originalText.orEmpty()
+        } else if (
             rawText.isNotEmpty() &&
             prevFinal != null &&
             prevFinal.segmentId != result.segmentId &&
@@ -36,19 +42,21 @@ class CaptionStabilizer {
             rawText
         }
 
-        val key = "${result.sessionId}:${result.segmentId}"
-        val existing = latestBySegment[key]
-        if (normalizedText.isEmpty() && (existing == null || !result.isFinal)) return null
+        if (normalizedText.isEmpty()) {
+            if (result.isFinal && existing != null) {
+                // Remember the final revision even when it retracts an earlier hypothesis.
+                latestBySegment[key] = existing.copy(
+                    revision = result.revision, originalText = "", isFinal = true
+                )
+            }
+            return null
+        }
 
         if (existing != null) {
-            if (result.revision <= existing.revision) return null // stale
-            if (existing.isFinal) return null // finalized source text is immutable
-
-            val mergedText = normalizedText.ifEmpty { existing.originalText }
             val updated = existing.copy(
                 revision = result.revision,
                 updatedAtMs = System.currentTimeMillis(),
-                originalText = mergedText,
+                originalText = normalizedText,
                 translatedText = null,
                 isFinal = result.isFinal,
                 translationStatus = if (result.isFinal && result.language != targetLanguage) TranslationStatus.PENDING else TranslationStatus.NOT_REQUESTED,

@@ -182,4 +182,55 @@ class CaptionStabilizerTest {
         )
         assertNull(duplicateOnly)
     }
+
+    @Test
+    fun partialOverlapIsRemovedBeforeDisplayingOrTranslating() {
+        stabilizer.stabilize(
+            RecognitionResult("s1", "a", 0, "the train leaves at nine", 0, 5000, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        val partial = stabilizer.stabilize(
+            RecognitionResult("s1", "b", 0, "at nine and arrives at ten", 4680, 6000, Language.ENGLISH, false),
+            Language.ENGLISH
+        )!!
+        assertEquals("and arrives at ten", partial.originalText)
+    }
+
+    @Test
+    fun duplicateOnlyFinalDoesNotRestoreEarlierPartial() {
+        stabilizer.stabilize(
+            RecognitionResult("s1", "a", 0, "the train leaves at nine", 0, 5000, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        stabilizer.stabilize(
+            RecognitionResult("s1", "b", 0, "at nine tomorrow", 4680, 6000, Language.ENGLISH, false),
+            Language.ENGLISH
+        )
+        assertNull(stabilizer.stabilize(
+            RecognitionResult("s1", "b", 1, "at nine.", 4680, 6100, Language.ENGLISH, true),
+            Language.ENGLISH
+        ))
+        assertNull(stabilizer.stabilize(
+            RecognitionResult("s1", "b", 2, "late correction", 4680, 6100, Language.ENGLISH, false),
+            Language.ENGLISH
+        ))
+    }
+
+    @Test
+    fun emptyFinalPreservesAlreadyDeduplicatedPartialWithoutTrimmingTwice() {
+        stabilizer.stabilize(
+            RecognitionResult("s1", "a", 0, "say no", 0, 5000, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        stabilizer.stabilize(
+            RecognitionResult("s1", "b", 0, "no no", 4680, 6000, Language.ENGLISH, false),
+            Language.ENGLISH
+        )
+        val final = stabilizer.stabilize(
+            RecognitionResult("s1", "b", 1, "", 4680, 6100, Language.ENGLISH, true),
+            Language.ENGLISH
+        )!!
+        assertEquals("no", final.originalText)
+        assertTrue(final.isFinal)
+    }
 }

@@ -12,7 +12,7 @@ from benchmark import APP, CORPUS, distance, fixtures, load, normalize, write
 
 BASELINE = dict(threshold=0.5, min_speech_ms=250, min_silence_ms=500,
                 pre_roll_ms=200, retain_short_continuation=False,
-                forced_cut_overlap_ms=0, threads=2)
+                forced_cut_overlap_ms=0, threads=2, whisper_tail_padding_frames=1_000)
 PROFILES = {
     "baseline": BASELINE,
     "sensitive": BASELINE | {"threshold": 0.4},
@@ -24,6 +24,9 @@ PROFILES = {
     "retain-tail": BASELINE | {"retain_short_continuation": True},
     "forced-cut-overlap": BASELINE | {"retain_short_continuation": True, "forced_cut_overlap_ms": 320},
     "quiet-tuned": BASELINE | {"min_silence_ms": 480, "retain_short_continuation": True, "forced_cut_overlap_ms": 320},
+    "live-dutch": BASELINE | {"min_speech_ms": 160, "min_silence_ms": 300,
+                             "retain_short_continuation": True, "forced_cut_overlap_ms": 320,
+                             "max_segment_ms": 5_000, "whisper_tail_padding_frames": 500},
     "noisy": BASELINE | {"threshold": 0.6, "min_speech_ms": 300, "min_silence_ms": 450,
                          "pre_roll_ms": 250, "retain_short_continuation": True, "forced_cut_overlap_ms": 320},
     "one-thread": BASELINE | {"threads": 1},

@@ -29,6 +29,9 @@ fun AppNavigation(
     val preferences by settings.settings.collectAsStateWithLifecycle()
     val error by settings.error.collectAsStateWithLifecycle()
 
+    val currentModels = modelState.models.filter { it.isNeededFor(preferences.sourceLanguage) }
+    val currentModelState = modelState.copy(models = currentModels)
+
     val useDarkTheme = isSystemInDarkTheme() || preferences.darkCaptionSurface
     val sessionActive = state.sessionState == SessionState.Listening ||
         state.sessionState == SessionState.Preparing ||
@@ -39,13 +42,13 @@ fun AppNavigation(
         BackHandler(enabled = page != "captions") { page = "captions" }
         when (page) {
             "models" -> ModelScreen(
-                state = modelState,
+                state = currentModelState,
                 sessionActive = sessionActive,
                 onDownload = models::download,
                 onDelete = models::delete,
                 onCancel = models::cancelDownload,
                 onBack = { page = "captions" },
-                onDownloadAll = models::downloadAll
+                onDownloadAll = { models.downloadAll(currentModels.map { it.id }) }
             )
             "settings" -> SettingsScreen(
                 settings = preferences,

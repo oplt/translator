@@ -91,7 +91,7 @@ fun ModelScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "${state.installed.size} of ${state.models.size} models installed · ${state.totalSizeMb} MB total. Downloads use the internet once; recognition and translation run offline.",
+                        text = "${state.installedCount} of ${state.models.size} models installed · ${state.totalSizeMb} MB total. Downloads use the internet once; recognition and translation run offline.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
