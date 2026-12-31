@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
+import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.model.AudioFrame
@@ -22,7 +24,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Releases the microphone on cancellation or error.
  */
 class AudioRecorder(
-    private val audioSource: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION
+    private val audioSource: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION,
+    private val metrics: SessionMetrics? = null,
+    private val enableNoiseSuppressor: Boolean = false
 ) {
 
     private val stopRequested = AtomicBoolean(false)
@@ -64,6 +68,15 @@ class AudioRecorder(
         val pcmBuffer = ShortArray(AppConfig.FRAME_SAMPLES)
         var totalSamples = 0L
         var lastConfigurationCheck = 0L
+        val noiseSuppressor = if (enableNoiseSuppressor && NoiseSuppressor.isAvailable()) {
+            try {
+                NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
 
         try {
             recorder.startRecording()
@@ -71,6 +84,7 @@ class AudioRecorder(
                 throw AudioCaptureException(AppError.AudioCaptureFailure("Recording did not start"))
             }
 
+            var previousRead = 0L
             while (currentCoroutineContext().isActive && !stopRequested.get()) {
                 if (totalSamples - lastConfigurationCheck >= AppConfig.SAMPLE_RATE_HZ / 2) {
                     lastConfigurationCheck = totalSamples
@@ -85,6 +99,13 @@ class AudioRecorder(
                     throw AudioCaptureException(AppError.AudioCaptureFailure("AudioRecord read error: $read"))
                 }
                 if (read == 0) continue
+                val captured = metrics?.now() ?: 0L
+                if (previousRead != 0L) {
+                    val gap = captured - previousRead
+                    metrics?.elapsed("capture_read_gap_ms", previousRead, captured)
+                    if (gap > AppConfig.FRAME_DURATION_MS * 3_000_000L) metrics?.count("capture_stalls")
+                }
+                previousRead = captured
 
                 val samples = if (read == pcmBuffer.size) {
                     pcmBuffer.copyOf()
@@ -100,13 +121,18 @@ class AudioRecorder(
                         sampleRateHz = AppConfig.SAMPLE_RATE_HZ,
                         samples = samples,
                         timestampMs = timestampMs,
-                        rmsLevel = rms
+                        rmsLevel = rms,
+                        capturedNanos = captured
                     )
                 )
             }
         } catch (e: SecurityException) {
             throw AudioCaptureException(AppError.MicrophonePermissionDenied)
         } finally {
+            try {
+                noiseSuppressor?.release()
+            } catch (_: Exception) {
+            }
             try {
                 if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                     recorder.stop()

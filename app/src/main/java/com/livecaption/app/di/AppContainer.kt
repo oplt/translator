@@ -1,17 +1,24 @@
 package com.livecaption.app.di
 
+import android.app.ActivityManager
 import android.content.Context
+import android.util.Log
+import android.os.Process
+import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.data.audio.AudioRecorder
+import com.livecaption.app.data.audio.SegmentationProfile
 import com.livecaption.app.data.audio.VoiceActivityDetector
 import com.livecaption.app.data.models.ModelManager
 import com.livecaption.app.data.repository.DataStoreSettingsRepository
 import com.livecaption.app.data.repository.InMemoryCaptionRepository
+import com.livecaption.app.data.speech.AsrThreadTuner
 import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.data.speech.SherpaRecognizer
 import com.livecaption.app.domain.repository.CaptionRepository
 import com.livecaption.app.domain.repository.SettingsRepository
 import com.livecaption.app.service.CaptionPipeline
+import com.livecaption.app.service.PartialDecodePacer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object AppContainer {
 
+    private const val METRICS_TAG = "CaptionMetrics"
     private lateinit var appContext: Context
 
     @Volatile
@@ -79,29 +87,60 @@ object AppContainer {
     suspend fun createPipeline(scope: CoroutineScope): CaptionPipeline = withContext(Dispatchers.IO) {
         check(activeSession.compareAndSet(false, true)) { "A microphone session is already active" }
         try {
+            val initialSettings = settingsRepository.settings.first()
+            val measure = Log.isLoggable(METRICS_TAG, Log.DEBUG)
+            val verificationStart = if (measure) System.nanoTime() else 0L
             modelManager.withInstalledModels {
+                val verificationMs = if (measure) (System.nanoTime() - verificationStart) / 1_000_000 else null
+                val metrics = if (measure) SessionMetrics(
+                    { true }, { Log.d(METRICS_TAG, it) }, cpuMillis = Process::getElapsedCpuTime
+                ) else null
                 val modelsDir = File(appContext.filesDir, AppConfig.MODELS_DIR_NAME)
                 val vadModel = File(modelsDir, "silero-vad/silero_vad.onnx")
-                val asrDir = File(modelsDir, "whisper-tiny-multilingual-int8")
-                val recorder = AudioRecorder()
-                val vad = VoiceActivityDetector(vadModel.absolutePath)
+                val asrSpec = modelManager.resolveAsrModel(initialSettings.preferQualityModel)
+                val asrDir = File(modelsDir, asrSpec.id)
+                val encoderFile = asrSpec.files.firstOrNull { "encoder" in it.name }?.name ?: "tiny-encoder.int8.onnx"
+                val decoderFile = asrSpec.files.firstOrNull { "decoder" in it.name }?.name ?: "tiny-decoder.int8.onnx"
+                val tokensFile = asrSpec.files.firstOrNull { "tokens" in it.name }?.name ?: "tiny-tokens.txt"
+                val lowRam = appContext.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+                val numThreads = AsrThreadTuner.selectNumThreads(
+                    isLowRam = lowRam,
+                    availableProcessors = Runtime.getRuntime().availableProcessors(),
+                    override = initialSettings.asrThreadsOverride
+                )
+                metrics?.sample("asr_num_threads", numThreads.toLong())
+                val pacer = PartialDecodePacer(
+                    if (lowRam) AppConfig.LOW_RAM_PARTIAL_DECODE_INTERVAL_MS else AppConfig.PARTIAL_DECODE_INTERVAL_MS
+                )
+                val segmentationProfile = SegmentationProfile.forCondition(
+                    language = initialSettings.sourceLanguage,
+                    noisyEnvironment = initialSettings.noisyEnvironment
+                )
+                val recorder = AudioRecorder(
+                    metrics = metrics,
+                    enableNoiseSuppressor = initialSettings.noisyEnvironment
+                )
+                val vad = VoiceActivityDetector(vadModel.absolutePath, metrics, segmentationProfile)
                 val recognizer = SherpaRecognizer(
-                    File(asrDir, "tiny-encoder.int8.onnx").absolutePath,
-                    File(asrDir, "tiny-decoder.int8.onnx").absolutePath,
-                    File(asrDir, "tiny-tokens.txt").absolutePath
+                    File(asrDir, encoderFile).absolutePath,
+                    File(asrDir, decoderFile).absolutePath,
+                    File(asrDir, tokensFile).absolutePath,
+                    metrics,
+                    numThreads = numThreads
                 )
                 CaptionPipeline(
                     segmentSource = { session ->
                         vad.segments(session, recorder.frames().onEach {
                             captionRepository.setAudioLevel(it.rmsLevel)
-                        })
+                        }, pacer::intervalForSnapshot)
                     },
                     stopCapture = recorder::stop,
                     resetCapture = recorder::reset,
                     recognizer = recognizer,
                     stabilizer = CaptionStabilizer(), translator = recognizer,
                     captionRepository = captionRepository,
-                    settingsProvider = { settingsRepository.settings.first() }, scope = scope
+                    settingsProvider = { settingsRepository.settings.first() }, scope = scope,
+                    metrics = metrics, modelVerificationMs = verificationMs, partialPacer = pacer
                 )
             }
         } catch (e: Exception) {

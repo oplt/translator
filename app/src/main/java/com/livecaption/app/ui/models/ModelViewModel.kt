@@ -14,7 +14,10 @@ data class ModelUiState(
     val progress: ModelManager.DownloadProgress? = null,
     val error: String? = null
 ) {
-    val allInstalled: Boolean get() = models.isNotEmpty() && models.all { it.id in installed }
+    val allInstalled: Boolean get() {
+        val required = models.filter { it.required }
+        return required.isNotEmpty() && required.all { it.id in installed }
+    }
     val totalSizeMb: Long get() = models.sumOf { m -> m.files.sumOf { it.sizeBytes ?: 0L } } / 1_000_000L
 }
 

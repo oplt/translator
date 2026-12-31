@@ -8,8 +8,6 @@ import com.livecaption.app.domain.repository.CaptionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Thread-safe in-memory caption repository.
@@ -29,34 +27,37 @@ class InMemoryCaptionRepository : CaptionRepository {
     private val _audioLevel = MutableStateFlow(0f)
     override val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
-    private val activePartials = ConcurrentHashMap<String, Caption>()
+    private val activePartials = LinkedHashMap<String, Caption>()
     private val finalizedHistory = ArrayDeque<Caption>()
+    private val finalizedByKey = HashMap<String, Caption>()
     private val lock = Any()
 
     override suspend fun upsertCaption(caption: Caption) {
         synchronized(lock) {
             val key = keyOf(caption.sessionId, caption.segmentId)
             val existingPartial = activePartials[key]
-            val existingFinalized = finalizedHistory.lastOrNull {
-                it.sessionId == caption.sessionId && it.segmentId == caption.segmentId
-            }
+            val existingFinalized = finalizedByKey[key]
 
             val existing = existingPartial ?: existingFinalized
             if (existing != null && (existing.isFinal || caption.revision <= existing.revision)) return
 
             if (caption.isFinal) {
                 activePartials.remove(key)
-                finalizedHistory.removeAll {
-                    it.sessionId == caption.sessionId && it.segmentId == caption.segmentId
+                if (existingFinalized != null) {
+                    finalizedHistory.removeAll {
+                        it.sessionId == caption.sessionId && it.segmentId == caption.segmentId
+                    }
                 }
-                finalizedHistory.addLast(caption)
+                insertFinalizedOrdered(caption)
+                finalizedByKey[key] = caption
                 while (finalizedHistory.size > AppConfig.MAX_CAPTION_HISTORY_SIZE) {
-                    finalizedHistory.removeFirst()
+                    val evicted = finalizedHistory.removeFirst()
+                    finalizedByKey.remove(keyOf(evicted.sessionId, evicted.segmentId))
                 }
             } else {
                 activePartials[key] = caption
                 while (activePartials.size > AppConfig.MAX_CAPTION_HISTORY_SIZE) {
-                    val oldest = activePartials.minBy { it.value.createdAtMs }.key
+                    val oldest = activePartials.entries.first().key
                     activePartials.remove(oldest)
                 }
             }
@@ -75,11 +76,7 @@ class InMemoryCaptionRepository : CaptionRepository {
         synchronized(lock) {
             val key = keyOf(sessionId, segmentId)
             val partial = activePartials[key]
-            val finalizedIndex = finalizedHistory.indexOfLast {
-                it.sessionId == sessionId && it.segmentId == segmentId
-            }
-            val finalized = if (finalizedIndex >= 0) finalizedHistory[finalizedIndex] else null
-
+            val finalized = finalizedByKey[key]
             val target = partial ?: finalized ?: return
             if (target.revision != revision) return
             if (target.translationStatus == TranslationStatus.COMPLETED &&
@@ -94,10 +91,24 @@ class InMemoryCaptionRepository : CaptionRepository {
 
             if (partial != null) {
                 activePartials[key] = updated
-            } else if (finalizedIndex >= 0) {
-                finalizedHistory[finalizedIndex] = updated
+            } else {
+                val finalizedIndex = finalizedHistory.indexOfLast {
+                    it.sessionId == sessionId && it.segmentId == segmentId
+                }
+                if (finalizedIndex >= 0) {
+                    finalizedHistory[finalizedIndex] = updated
+                    finalizedByKey[key] = updated
+                }
             }
             publish()
+        }
+    }
+
+    override fun isRevisionCurrent(sessionId: String, segmentId: String, revision: Int): Boolean {
+        synchronized(lock) {
+            val key = keyOf(sessionId, segmentId)
+            val target = activePartials[key] ?: finalizedByKey[key] ?: return false
+            return target.revision == revision
         }
     }
 
@@ -105,6 +116,7 @@ class InMemoryCaptionRepository : CaptionRepository {
         synchronized(lock) {
             activePartials.keys.removeIf { it.startsWith("$sessionId:") }
             finalizedHistory.removeAll { it.sessionId == sessionId }
+            finalizedByKey.keys.removeIf { it.startsWith("$sessionId:") }
             publish()
         }
     }
@@ -113,6 +125,7 @@ class InMemoryCaptionRepository : CaptionRepository {
         synchronized(lock) {
             activePartials.clear()
             finalizedHistory.clear()
+            finalizedByKey.clear()
             publish()
         }
     }
@@ -125,12 +138,47 @@ class InMemoryCaptionRepository : CaptionRepository {
         _audioLevel.value = level.coerceIn(0f, 1f)
     }
 
-    private fun publish() {
-        val combined = buildList {
-            addAll(finalizedHistory)
-            addAll(activePartials.values)
+    private fun insertFinalizedOrdered(caption: Caption) {
+        val last = finalizedHistory.lastOrNull()
+        if (last == null || caption.createdAtMs >= last.createdAtMs) {
+            finalizedHistory.addLast(caption)
+            return
         }
-        _captions.value = combined.sortedBy { it.createdAtMs }.takeLast(AppConfig.MAX_CAPTION_HISTORY_SIZE)
+        val insertIndex = finalizedHistory.indexOfFirst { it.createdAtMs > caption.createdAtMs }
+        if (insertIndex < 0) finalizedHistory.addLast(caption)
+        else finalizedHistory.add(insertIndex, caption)
+    }
+
+    private fun publish() {
+        if (activePartials.isEmpty()) {
+            _captions.value = finalizedHistory.toList()
+            return
+        }
+        val lastFinalTime = finalizedHistory.lastOrNull()?.createdAtMs ?: Long.MIN_VALUE
+        val partialsInOrder = activePartials.values.all { it.createdAtMs >= lastFinalTime }
+        if (partialsInOrder) {
+            val partials = if (activePartials.size == 1) {
+                activePartials.values
+            } else {
+                activePartials.values.sortedBy { it.createdAtMs }
+            }
+            val totalSize = finalizedHistory.size + activePartials.size
+            val dropFinal = (totalSize - AppConfig.MAX_CAPTION_HISTORY_SIZE).coerceAtLeast(0)
+            _captions.value = buildList(minOf(totalSize, AppConfig.MAX_CAPTION_HISTORY_SIZE)) {
+                if (dropFinal < finalizedHistory.size) {
+                    for (i in dropFinal until finalizedHistory.size) {
+                        add(finalizedHistory[i])
+                    }
+                }
+                addAll(partials)
+            }
+        } else {
+            val combined = buildList(finalizedHistory.size + activePartials.size) {
+                addAll(finalizedHistory)
+                addAll(activePartials.values)
+            }
+            _captions.value = combined.sortedBy { it.createdAtMs }.takeLast(AppConfig.MAX_CAPTION_HISTORY_SIZE)
+        }
     }
 
     private fun keyOf(sessionId: String, segmentId: String) = "$sessionId:$segmentId"

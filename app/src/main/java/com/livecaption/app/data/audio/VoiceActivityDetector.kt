@@ -3,47 +3,72 @@ package com.livecaption.app.data.audio
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
+import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.domain.model.AudioFrame
 import com.livecaption.app.domain.model.SpeechSegment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 
 /** Runs Silero on exact 512-sample windows; endpointing owns bounded partial snapshots. */
-class VoiceActivityDetector(private val modelPath: String) {
-    fun segments(sessionId: String, frames: Flow<AudioFrame>): Flow<SpeechSegment> = flow {
+class VoiceActivityDetector(
+    private val modelPath: String,
+    private val metrics: SessionMetrics? = null,
+    private val profile: SegmentationProfile = SegmentationProfile()
+) {
+    fun segments(
+        sessionId: String,
+        frames: Flow<AudioFrame>,
+        partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS }
+    ): Flow<SpeechSegment> = flow {
+        fun now() = metrics?.now() ?: 0L
+        val loadStart = now()
         val vad = Vad(config = VadModelConfig(
             sileroVadModelConfig = SileroVadModelConfig(model = modelPath),
             sampleRate = AppConfig.SAMPLE_RATE_HZ, numThreads = 1
         ))
-        val segmenter = SpeechSegmenter(sessionId)
+        metrics?.elapsed("vad_model_load_ms", loadStart)
+        val segmenter = SpeechSegmenter(sessionId, profile, partialIntervalMs)
         val window = ShortArray(512)
+        // Owned exclusively by this single sequential collector; safe to reuse across windows.
+        val floatWindow = FloatArray(512)
         var filled = 0
+        var windowStart = 0L
         try {
             frames.collect { frame ->
                 require(frame.sampleRateHz == AppConfig.SAMPLE_RATE_HZ)
                 var offset = 0
                 while (offset < frame.samples.size) {
                     val count = minOf(window.size - filled, frame.samples.size - offset)
+                    if (filled == 0 && frame.capturedNanos != 0L) {
+                        windowStart = frame.capturedNanos -
+                            (frame.samples.size - offset) * 1_000_000_000L / frame.sampleRateHz
+                    }
                     frame.samples.copyInto(window, filled, offset, offset + count)
                     filled += count
                     offset += count
                     if (filled == window.size) {
-                        val probability = vad.compute(FloatArray(512) { window[it] / 32768f })
-                        segmenter.accept(window, probability >= AppConfig.VAD_THRESHOLD).forEach { emit(it) }
+                        for (i in 0 until 512) floatWindow[i] = window[i] / 32768f
+                        val probability = vad.compute(floatWindow)
+                        metrics?.elapsed("capture_to_vad_ms", frame.capturedNanos)
+                        segmenter.accept(window, probability >= profile.threshold, windowStart, ::now)
+                            .forEach { emit(it) }
                         filled = 0
                     }
                 }
             }
             if (filled > 0) {
-                val probability = vad.compute(FloatArray(512) { if (it < filled) window[it] / 32768f else 0f })
-                segmenter.accept(window.copyOf(filled), probability >= AppConfig.VAD_THRESHOLD).forEach { emit(it) }
+                for (i in 0 until 512) floatWindow[i] = if (i < filled) window[i] / 32768f else 0f
+                val probability = vad.compute(floatWindow)
+                segmenter.accept(window.copyOf(filled), probability >= profile.threshold, windowStart, ::now)
+                    .forEach { emit(it) }
             }
-            segmenter.flush()?.let { emit(it) }
+            segmenter.flush(::now)?.let { emit(it) }
         } finally {
             vad.release()
         }
-    }.flowOn(Dispatchers.Default)
+    }.buffer(AppConfig.VAD_SEGMENT_QUEUE_CAPACITY).flowOn(Dispatchers.Default)
 }

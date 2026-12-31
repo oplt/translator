@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -31,7 +32,9 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
     data class ModelSpec(
         val id: String, val type: String, val displayName: String, val license: String,
         val archiveUrl: String?, val archiveSha256: String?, val archiveSizeBytes: Long?,
-        val files: List<FileSpec>
+        val files: List<FileSpec>,
+        val required: Boolean = true,
+        val tier: String = "standard"
     )
     data class FileSpec(val name: String, val sha256: String, val url: String? = null, val sizeBytes: Long? = null)
     sealed interface DownloadProgress {
@@ -62,22 +65,57 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
                     val url = f.getString("url")
                     require(URL(url).protocol == "https")
                     FileSpec(safeName(f.getString("name")), hash, url, size)
-                }
+                },
+                required = model.optBoolean("required", true),
+                tier = model.optString("tier", "standard")
             )
         }.also { require(it.map { m -> m.id }.distinct().size == it.size) }
     }
 
-    // Call on an IO dispatcher: installed models are rehashed before use.
-    fun isInstalled(modelId: String): Boolean {
+    /**
+     * Checks whether [modelId] is installed. Uses the trusted install record and file
+     * metadata across normal starts unless [forceVerify] is true or metadata has changed,
+     * in which case full SHA-256 verification is performed.
+     */
+    fun isInstalled(modelId: String, forceVerify: Boolean = false): Boolean {
         val spec = loadManifest().firstOrNull { it.id == modelId } ?: return false
-        return spec.files.all { specFile ->
-            val file = File(File(modelsRoot, spec.id), specFile.name)
+        val modelDir = File(modelsRoot, spec.id)
+        if (!forceVerify && hasValidInstallRecord(spec, modelDir)) {
+            return true
+        }
+        val verified = spec.files.all { specFile ->
+            val file = File(modelDir, specFile.name)
             file.isFile && file.length() == specFile.sizeBytes && sha256(file) == specFile.sha256
         }
+        if (verified) {
+            writeInstallRecord(spec, modelDir)
+        } else {
+            File(modelDir, VERIFIED_RECORD_FILE).delete()
+        }
+        return verified
+    }
+
+    /** Forces full SHA-256 verification for [modelId] and refreshes its install record. */
+    suspend fun verifyInstalled(modelId: String): Boolean = mutex.withLock {
+        isInstalled(modelId, forceVerify = true)
+    }
+
+    fun hasQualityAsrModel(): Boolean =
+        loadManifest().any { it.type == "asr" && it.tier == "quality" }
+
+    fun resolveAsrModel(preferQuality: Boolean): ModelSpec {
+        val asrModels = loadManifest().filter { it.type == "asr" }
+        if (preferQuality) {
+            asrModels.firstOrNull { it.tier == "quality" && isInstalled(it.id) }?.let { return it }
+        }
+        return asrModels.firstOrNull { it.tier == "standard" && isInstalled(it.id) }
+            ?: asrModels.first { isInstalled(it.id) }
     }
 
     suspend fun <T> withInstalledModels(block: () -> T): T = mutex.withLock {
-        check(loadManifest().all { isInstalled(it.id) }) { "Download or repair the speech models first" }
+        check(loadManifest().filter { it.required }.all { isInstalled(it.id) }) {
+            "Download or repair the speech models first"
+        }
         block()
     }
 
@@ -106,6 +144,7 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
                     completed += requireNotNull(file.sizeBytes)
                 }
                 currentCoroutineContext().ensureActive()
+                writeInstallRecord(spec, tempDir)
                 val target = File(modelsRoot, spec.id)
                 check(!target.exists() || target.deleteRecursively()) { "Cannot replace damaged model" }
                 check(tempDir.renameTo(target)) { "Cannot install verified model" }
@@ -192,5 +231,58 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private companion object { const val MAX_FILE_BYTES = 256_000_000L }
+    private fun hasValidInstallRecord(spec: ModelSpec, modelDir: File): Boolean {
+        val recordFile = File(modelDir, VERIFIED_RECORD_FILE)
+        if (!recordFile.isFile) return false
+        return try {
+            val root = JSONObject(recordFile.readText())
+            if (root.optInt("version") != 1 || root.optString("modelId") != spec.id) return false
+            val filesJson = root.optJSONArray("files") ?: return false
+            if (filesJson.length() != spec.files.size) return false
+            val recorded = HashMap<String, JSONObject>(filesJson.length())
+            for (i in 0 until filesJson.length()) {
+                val entry = filesJson.getJSONObject(i)
+                recorded[entry.getString("name")] = entry
+            }
+            spec.files.all { specFile ->
+                val entry = recorded[specFile.name] ?: return@all false
+                val file = File(modelDir, specFile.name)
+                file.isFile &&
+                    file.length() == specFile.sizeBytes &&
+                    entry.optString("sha256") == specFile.sha256 &&
+                    entry.optLong("sizeBytes") == specFile.sizeBytes &&
+                    entry.optLong("lastModified") == file.lastModified()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun writeInstallRecord(spec: ModelSpec, modelDir: File) {
+        try {
+            val filesJson = JSONArray()
+            for (specFile in spec.files) {
+                val file = File(modelDir, specFile.name)
+                filesJson.put(
+                    JSONObject()
+                        .put("name", specFile.name)
+                        .put("sizeBytes", specFile.sizeBytes)
+                        .put("sha256", specFile.sha256)
+                        .put("lastModified", file.lastModified())
+                )
+            }
+            val root = JSONObject()
+                .put("version", 1)
+                .put("modelId", spec.id)
+                .put("files", filesJson)
+            File(modelDir, VERIFIED_RECORD_FILE).writeText(root.toString())
+        } catch (_: Exception) {
+            // Best-effort cache; missing record safely falls back to SHA-256 verification.
+        }
+    }
+
+    private companion object {
+        const val MAX_FILE_BYTES = 256_000_000L
+        const val VERIFIED_RECORD_FILE = ".verified.json"
+    }
 }

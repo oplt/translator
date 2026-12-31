@@ -41,6 +41,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val HISTORY_LIMIT = intPreferencesKey("history_limit")
         val DARK_CAPTION_SURFACE = booleanPreferencesKey("dark_caption_surface")
         val RECENT_SOURCE_LANGS = stringPreferencesKey("recent_source_langs")
+        val NOISY_ENVIRONMENT = booleanPreferencesKey("noisy_environment")
+        val PREFER_QUALITY_MODEL = booleanPreferencesKey("prefer_quality_model")
+        val ASR_THREADS_OVERRIDE = intPreferencesKey("asr_threads_override")
     }
 
     override val settings: Flow<UserSettings> = context.settingsDataStore.data
@@ -58,6 +61,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.HISTORY_LIMIT] = settings.captionHistoryLimit
             prefs[Keys.DARK_CAPTION_SURFACE] = settings.darkCaptionSurface
             prefs[Keys.RECENT_SOURCE_LANGS] = settings.recentSourceLanguages.joinToString(",")
+            prefs[Keys.NOISY_ENVIRONMENT] = settings.noisyEnvironment
+            prefs[Keys.PREFER_QUALITY_MODEL] = settings.preferQualityModel
+            prefs[Keys.ASR_THREADS_OVERRIDE] = settings.asrThreadsOverride
         }
     }
 
@@ -74,6 +80,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.HISTORY_LIMIT] = updated.captionHistoryLimit
             prefs[Keys.DARK_CAPTION_SURFACE] = updated.darkCaptionSurface
             prefs[Keys.RECENT_SOURCE_LANGS] = updated.recentSourceLanguages.joinToString(",")
+            prefs[Keys.NOISY_ENVIRONMENT] = updated.noisyEnvironment
+            prefs[Keys.PREFER_QUALITY_MODEL] = updated.preferQualityModel
+            prefs[Keys.ASR_THREADS_OVERRIDE] = updated.asrThreadsOverride
         }
     }
 
@@ -85,6 +94,7 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val target = Language.fromTag(targetTag)?.takeIf { it.supportsTranslation } ?: default.targetLanguage
         val fontSize = (this[Keys.FONT_SIZE] ?: default.fontSizeSp).coerceIn(10, 32)
         val historyLimit = (this[Keys.HISTORY_LIMIT] ?: default.captionHistoryLimit).coerceIn(10, 500)
+        val threadsOverride = (this[Keys.ASR_THREADS_OVERRIDE] ?: default.asrThreadsOverride).coerceIn(0, 4)
         val recent = this[Keys.RECENT_SOURCE_LANGS]
             ?.split(",")
             ?.map { it.trim() }
@@ -101,7 +111,10 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             keepScreenOn = this[Keys.KEEP_SCREEN_ON] ?: default.keepScreenOn,
             captionHistoryLimit = historyLimit,
             darkCaptionSurface = this[Keys.DARK_CAPTION_SURFACE] ?: default.darkCaptionSurface,
-            recentSourceLanguages = recent
+            recentSourceLanguages = recent,
+            noisyEnvironment = this[Keys.NOISY_ENVIRONMENT] ?: default.noisyEnvironment,
+            preferQualityModel = this[Keys.PREFER_QUALITY_MODEL] ?: default.preferQualityModel,
+            asrThreadsOverride = threadsOverride
         )
     }
 }

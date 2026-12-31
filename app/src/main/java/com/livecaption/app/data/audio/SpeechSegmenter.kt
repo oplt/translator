@@ -5,7 +5,11 @@ import com.livecaption.app.domain.model.SpeechSegment
 import java.util.UUID
 
 /** Bounded PCM accumulator. Every revision is a full snapshot of the same utterance. */
-class SpeechSegmenter(private val sessionId: String) {
+class SpeechSegmenter(
+    private val sessionId: String,
+    private val profile: SegmentationProfile = SegmentationProfile(),
+    private val partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS }
+) {
     private val maxSamples = AppConfig.SAMPLE_RATE_HZ * AppConfig.MAX_SEGMENT_DURATION_MS / 1000
     private val buffer = ShortArray(maxSamples)
     private val preRoll = ArrayDeque<ShortArray>()
@@ -15,17 +19,37 @@ class SpeechSegmenter(private val sessionId: String) {
     private var silenceSamples = 0
     private var position = 0L
     private var start = 0L
+    private var speechStartedNanos = 0L
     private var id = ""
     private var revision = 0
     private var lastPartial = 0
+    private var nextWindowContinuesSpeech = false
+    private var continuesSpeech = false
+    private var forcedCutOverlap: ShortArray? = null
 
-    fun accept(samples: ShortArray, speech: Boolean): List<SpeechSegment> {
+    fun accept(samples: ShortArray, speech: Boolean, windowStartNanos: Long = 0, endpointClock: () -> Long = { 0 }): List<SpeechSegment> {
         require(samples.size <= 512)
         val results = mutableListOf<SpeechSegment>()
+        if (size == 0) {
+            continuesSpeech = speech && nextWindowContinuesSpeech
+            nextWindowContinuesSpeech = false
+            if (!continuesSpeech) {
+                forcedCutOverlap = null
+            }
+        }
         if (size == 0 && speech) {
             id = UUID.randomUUID().toString()
-            start = position - preRollSize
-            preRoll.forEach { it.copyInto(buffer, size); size += it.size }
+            speechStartedNanos = windowStartNanos
+            val overlap = forcedCutOverlap
+            if (continuesSpeech && overlap != null) {
+                forcedCutOverlap = null
+                start = position - overlap.size
+                overlap.copyInto(buffer, 0)
+                size = overlap.size
+            } else {
+                start = position - preRollSize
+                preRoll.forEach { it.copyInto(buffer, size); size += it.size }
+            }
             preRoll.clear()
             preRollSize = 0
         }
@@ -34,44 +58,61 @@ class SpeechSegmenter(private val sessionId: String) {
             size += samples.size
             if (speech) { speechSamples += samples.size; silenceSamples = 0 }
             else silenceSamples += samples.size
-            val confirmed = speechSamples >= AppConfig.SAMPLE_RATE_HZ * AppConfig.VAD_MIN_SPEECH_DURATION_MS / 1000
-            val ended = silenceSamples >= AppConfig.SAMPLE_RATE_HZ * AppConfig.VAD_MIN_SILENCE_DURATION_MS / 1000
+            val confirmed = speechConfirmed()
+            val ended = silenceSamples >= profile.minSilenceSamples
             // Leave room for the next window, so the allocated buffer is never exceeded.
             if (ended || size > maxSamples - 512) {
-                if (confirmed) results += snapshot(true)
+                val forcedCut = !ended
+                if (confirmed) results += snapshot(true, endpointClock(), forcedCut = forcedCut)
+                val canContinue = (profile.retainShortContinuation || profile.forcedCutOverlapSamples > 0) &&
+                    confirmed && forcedCut && speech
+                nextWindowContinuesSpeech = canContinue
+                forcedCutOverlap = if (canContinue && profile.forcedCutOverlapSamples > 0) {
+                    val overlapCount = minOf(size, profile.forcedCutOverlapSamples)
+                    buffer.copyOfRange(size - overlapCount, size)
+                } else {
+                    null
+                }
                 reset()
-            } else if (confirmed && size - lastPartial >=
-                AppConfig.SAMPLE_RATE_HZ * AppConfig.PARTIAL_DECODE_INTERVAL_MS / 1000) {
-                results += snapshot(false)
-                lastPartial = size
+            } else if (confirmed) {
+                val interval = partialIntervalMs()
+                if (interval != null && size - lastPartial >= AppConfig.SAMPLE_RATE_HZ * interval / 1000) {
+                    results += snapshot(false)
+                    lastPartial = size
+                }
             }
         } else {
             preRoll.addLast(samples.copyOf())
             preRollSize += samples.size
-            val maxPreRoll = AppConfig.PRE_ROLL_FRAMES * AppConfig.FRAME_SAMPLES
+            val maxPreRoll = profile.preRollSamples
             while (preRollSize > maxPreRoll) preRollSize -= preRoll.removeFirst().size
         }
         position += samples.size
         return results
     }
 
-    fun flush(): SpeechSegment? {
-        val result = if (speechSamples >= AppConfig.SAMPLE_RATE_HZ * AppConfig.VAD_MIN_SPEECH_DURATION_MS / 1000)
-            snapshot(true) else null
+    fun flush(endpointClock: () -> Long = { 0 }): SpeechSegment? {
+        val result = if (speechConfirmed())
+            snapshot(true, endpointClock()) else null
         reset()
         preRoll.clear()
         preRollSize = 0
+        nextWindowContinuesSpeech = false
+        forcedCutOverlap = null
         return result
     }
 
-    private fun snapshot(final: Boolean) = SpeechSegment(
+    private fun speechConfirmed() = speechSamples >= profile.minSpeechSamples || (continuesSpeech && speechSamples > 0)
+
+    private fun snapshot(final: Boolean, endpointNanos: Long = 0, forcedCut: Boolean = false) = SpeechSegment(
         sessionId, id, revision++, buffer.copyOf(size),
         start * 1000 / AppConfig.SAMPLE_RATE_HZ,
-        (start + size) * 1000 / AppConfig.SAMPLE_RATE_HZ, final
+        (start + size) * 1000 / AppConfig.SAMPLE_RATE_HZ, final, speechStartedNanos, endpointNanos, forcedCut
     )
 
     private fun reset() {
         size = 0
+        continuesSpeech = false
         speechSamples = 0
         silenceSamples = 0
         revision = 0

@@ -1,7 +1,9 @@
 package com.livecaption.app
 
 import com.livecaption.app.core.AppConfig
+import com.livecaption.app.data.audio.SegmentationProfile
 import com.livecaption.app.data.audio.SpeechSegmenter
+import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SpeechSegment
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,5 +53,79 @@ class SpeechSegmenterTest {
         assertTrue(final.samples.take(6 * 512).all { it == 1.toShort() })
         assertEquals(14 * 32L, final.startTimestampMs)
         assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun shortVoicedTailAfterForcedCutCanBeRetainedWithoutOverlappingPcm() {
+        val segmenter = SpeechSegmenter("s", SegmentationProfile(retainShortContinuation = true))
+        val frame = ShortArray(512) { 42 }
+        var first: SpeechSegment? = null
+        while (first == null) first = segmenter.accept(frame, true).firstOrNull { it.isFinal }
+        assertTrue(first.forcedCut)
+
+        repeat(3) { segmenter.accept(frame, true) }
+        val tail = requireNotNull(segmenter.flush())
+        assertFalse(tail.forcedCut)
+        assertEquals(first.endTimestampMs, tail.startTimestampMs)
+        assertEquals(3 * 512, tail.samples.size)
+        assertTrue(tail.samples.all { it == 42.toShort() })
+        assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun silenceBreaksForcedContinuationAndShortNoiseIsStillRejected() {
+        val segmenter = SpeechSegmenter("s", SegmentationProfile(retainShortContinuation = true))
+        val frame = ShortArray(512) { 42 }
+        var cut = false
+        while (!cut) cut = segmenter.accept(frame, true).any { it.forcedCut }
+        segmenter.accept(ShortArray(512), false)
+        segmenter.accept(frame, true)
+        assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun forcedCutOverlapPreservesBoundaryAudioAndTimestamps() {
+        val profile = SegmentationProfile(retainShortContinuation = true, forcedCutOverlapMs = 320)
+        val segmenter = SpeechSegmenter("s", profile)
+        var counter = 1
+        var first: SpeechSegment? = null
+        while (first == null) {
+            val sampleValue = (counter++).toShort()
+            first = segmenter.accept(ShortArray(512) { sampleValue }, true).firstOrNull { it.isFinal }
+        }
+        assertTrue(first.forcedCut)
+
+        val nextValue = (counter++).toShort()
+        segmenter.accept(ShortArray(512) { nextValue }, true)
+        val second = requireNotNull(segmenter.flush())
+        assertEquals(first.endTimestampMs - 320L, second.startTimestampMs)
+        assertEquals(5120 + 512, second.samples.size)
+        // First 5120 samples match the tail of the first segment; last 512 samples are new audio.
+        assertTrue(
+            first.samples.sliceArray((first.samples.size - 5120) until first.samples.size)
+                .contentEquals(second.samples.sliceArray(0 until 5120))
+        )
+        assertTrue(second.samples.drop(5120).all { it == nextValue })
+    }
+
+    @Test
+    fun forcedCutOverlapIsDiscardedWhenSilenceFollows() {
+        val profile = SegmentationProfile(retainShortContinuation = true, forcedCutOverlapMs = 320)
+        val segmenter = SpeechSegmenter("s", profile)
+        val frame = ShortArray(512) { 42 }
+        var cut = false
+        while (!cut) cut = segmenter.accept(frame, true).any { it.forcedCut }
+        segmenter.accept(ShortArray(512), false)
+        assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun conditionProfilesAdaptToNoisyAndQuietEnvironments() {
+        val quiet = SegmentationProfile.forCondition(Language.DUTCH, noisyEnvironment = false)
+        val noisy = SegmentationProfile.forCondition(Language.DUTCH, noisyEnvironment = true)
+        assertTrue(noisy.threshold > quiet.threshold)
+        assertTrue(noisy.minSpeechMs > quiet.minSpeechMs)
+        assertEquals(AppConfig.VAD_FORCED_CUT_OVERLAP_MS, quiet.forcedCutOverlapMs)
+        assertEquals(AppConfig.VAD_FORCED_CUT_OVERLAP_MS, noisy.forcedCutOverlapMs)
     }
 }

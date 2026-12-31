@@ -129,6 +129,38 @@ fun SettingsScreen(
                     checked = settings.translatePartials,
                     onChange = { checked -> onUpdate { it.copy(translatePartials = checked) } }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingSwitch(
+                    label = "Noisy environment mode",
+                    subtitle = "Raises speech detection threshold and enables hardware noise suppression when available.",
+                    checked = settings.noisyEnvironment,
+                    onChange = { checked -> onUpdate { it.copy(noisyEnvironment = checked) } }
+                )
+                val hasQualityModel = modelState.models.any { it.type == "asr" && it.tier == "quality" }
+                if (hasQualityModel) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    SettingSwitch(
+                        label = "Prefer quality speech model",
+                        subtitle = "Uses a larger offline model when installed. Standard Whisper Tiny INT8 is the fallback.",
+                        checked = settings.preferQualityModel,
+                        onChange = { checked -> onUpdate { it.copy(preferQualityModel = checked) } }
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                StepperRow(
+                    label = "Recognition threads",
+                    valueText = if (settings.asrThreadsOverride == 0) "Auto" else "${settings.asrThreadsOverride}",
+                    decreaseLabel = "−",
+                    increaseLabel = "+",
+                    canDecrease = settings.asrThreadsOverride > 0,
+                    canIncrease = settings.asrThreadsOverride < 4,
+                    onDecrease = {
+                        onUpdate { it.copy(asrThreadsOverride = (it.asrThreadsOverride - 1).coerceAtLeast(0)) }
+                    },
+                    onIncrease = {
+                        onUpdate { it.copy(asrThreadsOverride = (it.asrThreadsOverride + 1).coerceAtMost(4)) }
+                    }
+                )
             }
 
             // 3. Screen

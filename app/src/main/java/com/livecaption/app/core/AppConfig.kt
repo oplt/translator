@@ -21,26 +21,35 @@ object AppConfig {
     const val VAD_THRESHOLD = 0.5f
     const val VAD_MIN_SPEECH_DURATION_MS = 250
     const val VAD_MIN_SILENCE_DURATION_MS = 500
-    const val VAD_SPEECH_PAD_MS = 200
-
-    // Pre-roll: audio retained before VAD confirms speech onset
-    const val PRE_ROLL_FRAMES = 10 // 200 ms at 20 ms/frame
+    const val VAD_PRE_ROLL_MS = 200
+    const val VAD_FORCED_CUT_OVERLAP_MS = 320
+    const val ASR_NUM_THREADS = 2
+    const val MAX_ASR_THREADS = 4
 
     // Decoding intervals
     const val PARTIAL_DECODE_INTERVAL_MS = 300
+    const val LOW_RAM_PARTIAL_DECODE_INTERVAL_MS = 600
+    const val MAX_PARTIAL_DECODE_INTERVAL_MS = 2_000
     const val FINAL_DECODE_INTERVAL_MS = 1_000
 
     // Maximum segment length before forced finalization (10 seconds)
     const val MAX_SEGMENT_DURATION_MS = 10_000
     const val MAX_SEGMENT_FRAMES = MAX_SEGMENT_DURATION_MS / FRAME_DURATION_MS
 
-    // Translation debounce to avoid flooding ML Kit with partial results
+    // Wait for a stable partial caption before asking for speech translation.
     const val TRANSLATION_DEBOUNCE_MS = 400
 
     // Bounded queue capacities
     const val AUDIO_FRAME_QUEUE_CAPACITY = 64
     const val RECOGNITION_RESULT_QUEUE_CAPACITY = 16
-    const val TRANSLATION_QUEUE_CAPACITY = 8
+    const val RECOGNITION_QUEUE_MAX_BYTES = 2 * 1024 * 1024
+    // Keep headroom for audio buffered before capture receives a stop request.
+    const val RECOGNITION_DRAIN_RESERVE_ITEMS = 3
+    const val RECOGNITION_DRAIN_RESERVE_BYTES =
+        2 * SAMPLE_RATE_HZ * BYTES_PER_SAMPLE * (MAX_SEGMENT_DURATION_MS / 1000)
+    const val VAD_SEGMENT_QUEUE_CAPACITY = 1
+    const val TRANSLATION_QUEUE_CAPACITY = RECOGNITION_RESULT_QUEUE_CAPACITY + 1
+    const val TRANSLATION_QUEUE_MAX_BYTES = 4 * 1024 * 1024
 
     // Bounded caption history
     const val MAX_CAPTION_HISTORY_SIZE = 500

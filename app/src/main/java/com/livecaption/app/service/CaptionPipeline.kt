@@ -12,8 +12,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.livecaption.app.metrics.SessionMetrics
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** One capture collector, one inference worker, one translation worker per session. */
 class CaptionPipeline(
@@ -25,10 +25,11 @@ class CaptionPipeline(
     private val captionRepository: CaptionRepository,
     private val settingsProvider: suspend () -> UserSettings,
     private val scope: CoroutineScope,
-    private val resetCapture: () -> Unit = {}
+    private val resetCapture: () -> Unit = {},
+    private val metrics: SessionMetrics? = null,
+    private val modelVerificationMs: Long? = null,
+    private val partialPacer: PartialDecodePacer = PartialDecodePacer()
 ) {
-    private data class TranslationWork(val caption: Caption, val segment: SpeechSegment)
-
     private val lifecycleMutex = Mutex()
     private var pipelineJob: Job? = null
 
@@ -40,52 +41,98 @@ class CaptionPipeline(
 
     private suspend fun runSession() {
         val sessionId = UUID.randomUUID().toString()
-        val recognition = CoalescingQueue<SpeechSegment>(AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY) { it.segmentId }
-        val translations = CoalescingQueue<TranslationWork>(AppConfig.TRANSLATION_QUEUE_CAPACITY) { it.caption.segmentId }
-        val latest = ConcurrentHashMap<String, Int>()
+        metrics?.start()
+        val started = metrics?.now() ?: 0L
+        modelVerificationMs?.let { metrics?.sample("model_verification_ms", it) }
+        val priority = if (recognizer === translator) InferencePriority() else null
+        val recognition = CoalescingQueue<SpeechSegment>(
+            AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY, metrics, "recognition",
+            isPartial = { !it.isFinal },
+            prioritizeFinals = true,
+            maxBytes = AppConfig.RECOGNITION_QUEUE_MAX_BYTES,
+            bytesOf = { it.samples.size * AppConfig.BYTES_PER_SAMPLE },
+            onDequeued = partialPacer::dequeued,
+            onFinalEnqueued = priority?.let { it::finalQueued }
+        ) { it.segmentId }
+        var overloaded = false
+        var rejectedFinal = false
         stabilizer.clearAll()
         try {
+            partialPacer.reset()
             resetCapture()
             val settings = settingsProvider()
+            val prepareStart = metrics?.now() ?: 0L
             recognizer.prepare(settings.sourceLanguage)
+            metrics?.elapsed("asr_model_load_ms", prepareStart)
             require(settings.targetLanguage == Language.ENGLISH) { "Translation target must be English" }
             captionRepository.setSessionState(SessionState.Listening)
             coroutineScope {
+                val translations = CaptionTranslation(translator, captionRepository, priority, metrics, this)
                 launch {
                     try {
                         segmentSource(sessionId).collect { segment ->
-                            latest[segment.segmentId] = segment.revision
+                            if (!segment.isFinal && (overloaded || partialPacer.intervalForSnapshot() == null)) {
+                                metrics?.count("recognition_partial_skipped")
+                                return@collect
+                            }
+                            if (segment.isFinal) {
+                                if (segment.forcedCut) metrics?.count("vad_forced_cuts")
+                                translations.supersedePartial()
+                            }
                             val accepted = recognition.offer(segment)
-                            // Never silently lose a final or block the microphone behind inference.
-                            check(accepted || !segment.isFinal) {
-                                "Speech recognition cannot keep up. Stop and try shorter phrases."
+                            if (segment.isFinal) {
+                                if (!accepted) rejectedFinal = true
+                                if (!overloaded && (!accepted || recognition.finalBacklogAtLimit(
+                                        AppConfig.RECOGNITION_DRAIN_RESERVE_ITEMS, AppConfig.RECOGNITION_DRAIN_RESERVE_BYTES
+                                    ))
+                                ) {
+                                    overloaded = true
+                                    metrics?.count("recognition_overload_stops")
+                                    captionRepository.setSessionState(SessionState.Stopping)
+                                    stopCapture()
+                                }
                             }
                         }
                     } finally { recognition.close() }
                 }
                 launch {
+                    var lastPublishedSegment: String? = null
                     try {
                         recognition.items.collect { segment ->
-                            if (!segment.isFinal && latest[segment.segmentId] != segment.revision) return@collect
-                            val result = recognizer.recognize(segment)
-                            val caption = stabilizer.stabilize(result, settings.targetLanguage)
-                            if (segment.isFinal) latest.remove(segment.segmentId)
-                            if (caption != null) {
-                                captionRepository.upsertCaption(caption)
-                                if (caption.sourceLanguage != caption.targetLanguage &&
-                                    (caption.isFinal || settings.translatePartials)) {
-                                    val accepted = translations.offer(TranslationWork(caption, segment))
-                                    if (!accepted && caption.isFinal) captionRepository.updateTranslation(
-                                        caption.sessionId, caption.segmentId, caption.revision, "", TranslationStatus.FAILED
-                                    )
+                            try {
+                                if (obsoletePartial(segment, recognition)) return@collect
+                                val result = if (priority != null) {
+                                    priority.recognize(segment.isFinal) { recognize(segment) }
+                                } else recognize(segment)
+                                if (result == null) {
+                                    metrics?.count("recognition_partial_skipped")
+                                    return@collect
                                 }
+                                if (obsoletePartial(segment, recognition)) return@collect
+                                if (segment.isFinal) metrics?.count("final_segments_decoded")
+                                val caption = stabilizer.stabilize(result, settings.targetLanguage) ?: return@collect
+                                captionRepository.upsertCaption(caption)
+                                val published = metrics?.now() ?: 0L
+                                if (lastPublishedSegment != segment.segmentId) {
+                                    metrics?.elapsed("speech_start_to_first_caption_ms", segment.speechStartedNanos, published)
+                                    lastPublishedSegment = segment.segmentId
+                                }
+                                if (segment.isFinal) {
+                                    metrics?.elapsed("endpoint_to_final_caption_ms", segment.endpointNanos, published)
+                                    metrics?.count("final_captions_published")
+                                }
+                                translations.submit(caption, segment, published, settings.translatePartials)
+                            } finally {
+                                if (segment.isFinal) priority?.finalFinished()
                             }
                         }
                     } finally { translations.close() }
                 }
-                launch {
-                    translations.items.collect { work -> translate(work) }
-                }
+                launch { translations.run() }
+            }
+            check(!overloaded) {
+                if (rejectedFinal) "Speech recognition fell behind. Some recent speech could not be captioned."
+                else "Speech recognition fell behind and stopped listening. Start again to continue."
             }
         } catch (e: CancellationException) {
             throw e
@@ -103,34 +150,29 @@ class CaptionPipeline(
                     ))
                 }
                 recognition.cancel()
-                translations.cancel()
-                latest.clear()
                 stabilizer.clearAll()
                 captionRepository.setAudioLevel(0f)
+                metrics?.elapsed("session_duration_ms", started)
+                metrics?.finish(sessionId)
             }
         }
     }
 
-    private suspend fun translate(work: TranslationWork) {
-        val caption = work.caption
-        fun isCurrent() = captionRepository.captions.value.any {
-            it.sessionId == caption.sessionId && it.segmentId == caption.segmentId &&
-                it.revision == caption.revision
-        }
-        if (!caption.isFinal) delay(AppConfig.TRANSLATION_DEBOUNCE_MS.toLong())
-        if (!isCurrent()) return
-        captionRepository.updateTranslation(caption.sessionId, caption.segmentId, caption.revision,
-            "", TranslationStatus.PENDING)
-        try {
-            val translated = translator.translate(work.segment, caption.sourceLanguage, caption.targetLanguage)
-            if (isCurrent()) captionRepository.updateTranslation(
-                caption.sessionId, caption.segmentId, caption.revision, translated, TranslationStatus.COMPLETED
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            captionRepository.updateTranslation(caption.sessionId, caption.segmentId, caption.revision,
-                "", TranslationStatus.FAILED)
+    private fun obsoletePartial(segment: SpeechSegment, queue: CoalescingQueue<SpeechSegment>): Boolean {
+        if (segment.isFinal || !queue.hasPending(segment.segmentId)) return false
+        metrics?.count("recognition_partial_stale")
+        return true
+    }
+
+    private suspend fun recognize(segment: SpeechSegment): RecognitionResult {
+        val requestStart = metrics?.now() ?: 0L
+        val started = System.nanoTime()
+        partialPacer.begin(partial = !segment.isFinal)
+        return try {
+            recognizer.recognize(segment).also { metrics?.elapsed("recognition_request_ms", requestStart) }
+        } finally {
+            partialPacer.end(System.nanoTime() - started)
+            partialPacer.intervalForSnapshot()?.let { metrics?.sample("recognition_partial_interval_ms", it.toLong()) }
         }
     }
 
@@ -148,6 +190,8 @@ class CaptionPipeline(
         else if (withTimeoutOrNull(15_000) { job?.join(); true } == null) job?.cancelAndJoin()
         pipelineJob = null
         captionRepository.setAudioLevel(0f)
-        captionRepository.setSessionState(state)
+        if (captionRepository.sessionState.value !is SessionState.FatalError) {
+            captionRepository.setSessionState(state)
+        }
     }
 }

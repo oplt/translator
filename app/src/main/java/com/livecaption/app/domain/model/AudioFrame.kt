@@ -11,7 +11,8 @@ data class AudioFrame(
     val sampleRateHz: Int,
     val samples: ShortArray,
     val timestampMs: Long,
-    val rmsLevel: Float
+    val rmsLevel: Float,
+    val capturedNanos: Long = 0
 ) {
     /**
      * Normalized RMS level in [0.0, 1.0].

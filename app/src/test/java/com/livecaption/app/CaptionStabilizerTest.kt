@@ -138,4 +138,48 @@ class CaptionStabilizerTest {
         val s2StillThere = stabilizer.stabilize(result(sessionId = "s2", segmentId = "b", revision = 1, text = "twee"), Language.ENGLISH)
         assertNotNull(s2StillThere)
     }
+
+    @Test
+    fun deduplicatesOverlappingBoundaryWordsOnForcedCut() {
+        val seg1 = stabilizer.stabilize(
+            RecognitionResult("s1", "seg1", 0, "Please bring the blue folder to the meeting", 0L, 9984L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )!!
+        assertEquals(0L, seg1.startTimestampMs)
+        assertEquals(9984L, seg1.endTimestampMs)
+
+        val seg2 = stabilizer.stabilize(
+            RecognitionResult("s1", "seg2", 0, "To the meeting, and tell Maria.", 9664L, 14000L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )!!
+        assertEquals("and tell Maria.", seg2.originalText)
+        assertEquals(9664L, seg2.startTimestampMs)
+        assertEquals(14000L, seg2.endTimestampMs)
+    }
+
+    @Test
+    fun doesNotDeduplicateNonOverlappingRepeatedWords() {
+        stabilizer.stabilize(
+            RecognitionResult("s1", "seg1", 0, "to the meeting", 0L, 3000L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        val seg2 = stabilizer.stabilize(
+            RecognitionResult("s1", "seg2", 0, "to the meeting again", 3000L, 5000L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )!!
+        assertEquals("to the meeting again", seg2.originalText)
+    }
+
+    @Test
+    fun dropsPureDuplicateOverlapSegment() {
+        stabilizer.stabilize(
+            RecognitionResult("s1", "seg1", 0, "the train leaves at nine", 0L, 9984L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        val duplicateOnly = stabilizer.stabilize(
+            RecognitionResult("s1", "seg2", 0, "at nine.", 9664L, 10100L, Language.ENGLISH, true),
+            Language.ENGLISH
+        )
+        assertNull(duplicateOnly)
+    }
 }

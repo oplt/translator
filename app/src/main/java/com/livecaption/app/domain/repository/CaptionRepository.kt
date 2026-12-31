@@ -40,6 +40,15 @@ interface CaptionRepository {
         status: com.livecaption.app.domain.model.TranslationStatus
     )
 
+    /**
+     * Keyed O(1) lookup to check whether the stored caption for ([sessionId], [segmentId])
+     * still has [revision].
+     */
+    fun isRevisionCurrent(sessionId: String, segmentId: String, revision: Int): Boolean =
+        captions.value.any {
+            it.sessionId == sessionId && it.segmentId == segmentId && it.revision == revision
+        }
+
     /** Remove all captions for [sessionId] without changing capture state. */
     suspend fun resetSession(sessionId: String)
 

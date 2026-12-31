@@ -1,0 +1,19 @@
+
+agy --dangerously-skip-permissions
+opencode
+opencode auth logout
+kilo --auto
+kiro-cli chat --trust-all-tools
+kiro-cli logout
+openhands
+agent
+freebuff
+vibe --auto-approve
+
+codegraph init
+
+
+
+
+
+

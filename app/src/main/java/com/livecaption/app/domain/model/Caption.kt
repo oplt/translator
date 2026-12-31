@@ -15,7 +15,9 @@ data class Caption(
     val sourceLanguage: Language,
     val targetLanguage: Language,
     val isFinal: Boolean,
-    val translationStatus: TranslationStatus
+    val translationStatus: TranslationStatus,
+    val startTimestampMs: Long = 0L,
+    val endTimestampMs: Long = 0L
 )
 
 enum class TranslationStatus {

@@ -1,0 +1,416 @@
+{
+  "version": "synthetic-v1",
+  "provenance": "Original prompts and synthesized voices. No human recordings.",
+  "clips": [
+    {
+      "id": "en-1s",
+      "language": "en",
+      "condition": "1s",
+      "source": "Good morning.",
+      "english": "Good morning.",
+      "file": "en-1s.flac",
+      "duration_s": 2.051625,
+      "sha256": "87a1653673ca9b565d85517d1bc7885234da639c1f53bec44b041b3a379240ec"
+    },
+    {
+      "id": "en-3s",
+      "language": "en",
+      "condition": "3s",
+      "source": "The train leaves at half past nine.",
+      "english": "The train leaves at half past nine.",
+      "file": "en-3s.flac",
+      "duration_s": 4.038875,
+      "sha256": "d73097269aa62c7a4a0e1ecb608f81dcff6c5232465c6cbb7070b53048ebc7c5"
+    },
+    {
+      "id": "en-10s",
+      "language": "en",
+      "condition": "10s",
+      "source": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "en-10s.flac",
+      "duration_s": 11.003875,
+      "sha256": "c104904a63e561d331760c3c0c7fcde89b397da887837335358a5fab1edf1fc9"
+    },
+    {
+      "id": "en-noise",
+      "language": "en",
+      "condition": "noise",
+      "source": "The train leaves at half past nine.",
+      "english": "The train leaves at half past nine.",
+      "file": "en-noise.flac",
+      "duration_s": 4.038875,
+      "sha256": "57a08fcbb7471264784454edd0911989b5a08c5f27d132a97a7ba99b05f7dcc0"
+    },
+    {
+      "id": "en-continuous",
+      "language": "en",
+      "condition": "continuous",
+      "source": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "en-continuous.flac",
+      "duration_s": 25.009375,
+      "sha256": "da82ddf4caaa2ebff947ebeaf6e2f8f3cf92a550fbc064dc00d97d48d177d703"
+    },
+    {
+      "id": "nl-1s",
+      "language": "nl",
+      "condition": "1s",
+      "source": "Goedemorgen.",
+      "english": "Good morning.",
+      "file": "nl-1s.flac",
+      "duration_s": 2.05375,
+      "sha256": "33b75bfb3f7fe6c5ef6f6e4de7a2767b9057e93e7351560eaed75028c6b00a13"
+    },
+    {
+      "id": "nl-3s",
+      "language": "nl",
+      "condition": "3s",
+      "source": "De trein vertrekt om half tien.",
+      "english": "The train leaves at half past nine.",
+      "file": "nl-3s.flac",
+      "duration_s": 4.032063,
+      "sha256": "8f18a1d6084f9018858e9dc01d6a94d7c8f984f886f731e933ab97e67f57d1ef"
+    },
+    {
+      "id": "nl-10s",
+      "language": "nl",
+      "condition": "10s",
+      "source": "Neem de blauwe map mee naar de vergadering en zeg tegen Maria dat we haar na de lunch kunnen bellen.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "nl-10s.flac",
+      "duration_s": 11.014813,
+      "sha256": "cf783fe16743ca47381c4ec7e71bef5b67c49d9444294fcfa8c06c0954dd3911"
+    },
+    {
+      "id": "nl-noise",
+      "language": "nl",
+      "condition": "noise",
+      "source": "De trein vertrekt om half tien.",
+      "english": "The train leaves at half past nine.",
+      "file": "nl-noise.flac",
+      "duration_s": 4.032063,
+      "sha256": "be0aadf5729208cfcb57bb38799a5ccc1116727a590a2fd06383ca875df8b24a"
+    },
+    {
+      "id": "nl-continuous",
+      "language": "nl",
+      "condition": "continuous",
+      "source": "Neem de blauwe map mee naar de vergadering en zeg tegen Maria dat we haar na de lunch kunnen bellen. De trein vertrekt om half tien. Neem de blauwe map mee naar de vergadering en zeg tegen Maria dat we haar na de lunch kunnen bellen.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "nl-continuous.flac",
+      "duration_s": 25.011375,
+      "sha256": "70c568f560691d2deef2d45a7966268372bf0123ad81f880ab5c1921c188d084"
+    },
+    {
+      "id": "tr-1s",
+      "language": "tr",
+      "condition": "1s",
+      "source": "Günaydın.",
+      "english": "Good morning.",
+      "file": "tr-1s.flac",
+      "duration_s": 2.0475,
+      "sha256": "ca2be21525578af93dfeef2ef12cb23689781b1ebf9c2a63c56ec2e762ca2b2f"
+    },
+    {
+      "id": "tr-3s",
+      "language": "tr",
+      "condition": "3s",
+      "source": "Tren saat dokuz buçukta kalkıyor.",
+      "english": "The train leaves at half past nine.",
+      "file": "tr-3s.flac",
+      "duration_s": 4.047125,
+      "sha256": "015460e99920df0e707e9d7d3c94261039960575fb2d8eaa7910b859dd8eaa64"
+    },
+    {
+      "id": "tr-10s",
+      "language": "tr",
+      "condition": "10s",
+      "source": "Lütfen mavi dosyayı toplantıya getir ve Maria'ya öğle yemeğinden sonra onu arayabileceğimizi söyle.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "tr-10s.flac",
+      "duration_s": 11.031438,
+      "sha256": "d760a014c75ca21a7a37f5eb21967e89f5da290b4384ba5c54b465c115335dbb"
+    },
+    {
+      "id": "tr-noise",
+      "language": "tr",
+      "condition": "noise",
+      "source": "Tren saat dokuz buçukta kalkıyor.",
+      "english": "The train leaves at half past nine.",
+      "file": "tr-noise.flac",
+      "duration_s": 4.047125,
+      "sha256": "f9c3996ca2f91ddad00cfb5afec97e59b1700a6654cfdcfa803545c6af73d87e"
+    },
+    {
+      "id": "tr-continuous",
+      "language": "tr",
+      "condition": "continuous",
+      "source": "Lütfen mavi dosyayı toplantıya getir ve Maria'ya öğle yemeğinden sonra onu arayabileceğimizi söyle. Tren saat dokuz buçukta kalkıyor. Lütfen mavi dosyayı toplantıya getir ve Maria'ya öğle yemeğinden sonra onu arayabileceğimizi söyle.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "tr-continuous.flac",
+      "duration_s": 25.028438,
+      "sha256": "865bd1c99a7cba6bc3f64866b9dfc7ca4bdbf08560150858ccb8ce88b9eda69e"
+    },
+    {
+      "id": "de-1s",
+      "language": "de",
+      "condition": "1s",
+      "source": "Guten Morgen.",
+      "english": "Good morning.",
+      "file": "de-1s.flac",
+      "duration_s": 2.05025,
+      "sha256": "38eadc8e9655a2cc31e4ab1a4ba4fcc0ac6b2894d52392604d140111d5b04c52"
+    },
+    {
+      "id": "de-3s",
+      "language": "de",
+      "condition": "3s",
+      "source": "Der Zug fährt um halb zehn ab.",
+      "english": "The train leaves at half past nine.",
+      "file": "de-3s.flac",
+      "duration_s": 4.036563,
+      "sha256": "d2f2b0ae045242ccebdce195c2660a034e877fa6cbb5add5d2139125384e2eef"
+    },
+    {
+      "id": "de-10s",
+      "language": "de",
+      "condition": "10s",
+      "source": "Bitte bring die blaue Mappe zur Besprechung und sag Maria, dass wir sie nach dem Mittagessen anrufen können.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "de-10s.flac",
+      "duration_s": 11.0225,
+      "sha256": "0d65f7a5d3cd8c64483f022b1e24c6495af4389ed118d7f46a242e8d362bfcdb"
+    },
+    {
+      "id": "de-noise",
+      "language": "de",
+      "condition": "noise",
+      "source": "Der Zug fährt um halb zehn ab.",
+      "english": "The train leaves at half past nine.",
+      "file": "de-noise.flac",
+      "duration_s": 4.036563,
+      "sha256": "ecb366ae6789e63a7af7c463153070bea712143a68e0d85b17c635c9aad787d3"
+    },
+    {
+      "id": "de-continuous",
+      "language": "de",
+      "condition": "continuous",
+      "source": "Bitte bring die blaue Mappe zur Besprechung und sag Maria, dass wir sie nach dem Mittagessen anrufen können. Der Zug fährt um halb zehn ab. Bitte bring die blaue Mappe zur Besprechung und sag Maria, dass wir sie nach dem Mittagessen anrufen können.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "de-continuous.flac",
+      "duration_s": 25.012813,
+      "sha256": "201e914d175b3dabab9cae12975d6b365e0515a700f8a15c74fa52f3872d9568"
+    },
+    {
+      "id": "fr-1s",
+      "language": "fr",
+      "condition": "1s",
+      "source": "Bonjour.",
+      "english": "Good morning.",
+      "file": "fr-1s.flac",
+      "duration_s": 2.037313,
+      "sha256": "0c0e1614f37014abcda9bc7ab04a7604971e1580cc918daed8e37777cb8f5d0f"
+    },
+    {
+      "id": "fr-3s",
+      "language": "fr",
+      "condition": "3s",
+      "source": "Le train part à neuf heures et demie.",
+      "english": "The train leaves at half past nine.",
+      "file": "fr-3s.flac",
+      "duration_s": 4.018625,
+      "sha256": "ae84e03b10a58202762c536538f15bea87d99fa49ecc19b0362cfc12356d6297"
+    },
+    {
+      "id": "fr-10s",
+      "language": "fr",
+      "condition": "10s",
+      "source": "Apporte le dossier bleu à la réunion et dis à Maria que nous pouvons l’appeler après le déjeuner.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "fr-10s.flac",
+      "duration_s": 10.989063,
+      "sha256": "df9e8b0b39db47baaee1ad7ba4341ea6b87bea7126b63551b564b81f4ad28044"
+    },
+    {
+      "id": "fr-noise",
+      "language": "fr",
+      "condition": "noise",
+      "source": "Le train part à neuf heures et demie.",
+      "english": "The train leaves at half past nine.",
+      "file": "fr-noise.flac",
+      "duration_s": 4.018625,
+      "sha256": "97ff6e5b8479424a16bad4062ec3b09d8af3194e48d3b38d016e861ee697b19e"
+    },
+    {
+      "id": "fr-continuous",
+      "language": "fr",
+      "condition": "continuous",
+      "source": "Apporte le dossier bleu à la réunion et dis à Maria que nous pouvons l’appeler après le déjeuner. Le train part à neuf heures et demie. Apporte le dossier bleu à la réunion et dis à Maria que nous pouvons l’appeler après le déjeuner.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "fr-continuous.flac",
+      "duration_s": 24.990875,
+      "sha256": "fba35f44385b9d7ea0a5483bac0953bc54406f4edb10a383c6faabb6a8fdf639"
+    },
+    {
+      "id": "es-1s",
+      "language": "es",
+      "condition": "1s",
+      "source": "Buenos días.",
+      "english": "Good morning.",
+      "file": "es-1s.flac",
+      "duration_s": 2.055125,
+      "sha256": "4f30df0329cb0fe494199cb014391ad54056ecb3c55151b44d642c4c96c5f96d"
+    },
+    {
+      "id": "es-3s",
+      "language": "es",
+      "condition": "3s",
+      "source": "El tren sale a las nueve y media.",
+      "english": "The train leaves at half past nine.",
+      "file": "es-3s.flac",
+      "duration_s": 4.03,
+      "sha256": "7be90cc2d5aaeb39d964dd1c505fa1942fa2748cbcd5e3066d8b5f82c73a76b5"
+    },
+    {
+      "id": "es-10s",
+      "language": "es",
+      "condition": "10s",
+      "source": "Trae la carpeta azul a la reunión y dile a María que podemos llamarla después del almuerzo.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "es-10s.flac",
+      "duration_s": 11.004438,
+      "sha256": "33a85f6284770d12ed75f524d6ee31c2be04b10060efae1103a917c40526781d"
+    },
+    {
+      "id": "es-noise",
+      "language": "es",
+      "condition": "noise",
+      "source": "El tren sale a las nueve y media.",
+      "english": "The train leaves at half past nine.",
+      "file": "es-noise.flac",
+      "duration_s": 4.03,
+      "sha256": "9f3d6a7c7b9fa77029cbb0880cb96e7c3819c2ac0e0bdb5b41eb5104f11cc026"
+    },
+    {
+      "id": "es-continuous",
+      "language": "es",
+      "condition": "continuous",
+      "source": "Trae la carpeta azul a la reunión y dile a María que podemos llamarla después del almuerzo. El tren sale a las nueve y media. Trae la carpeta azul a la reunión y dile a María que podemos llamarla después del almuerzo.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "es-continuous.flac",
+      "duration_s": 25.005125,
+      "sha256": "a8b8031d0d53c4cc2d172dfb34fb39381fbba3ecff6c60cbb2718ab52e3d9426"
+    },
+    {
+      "id": "it-1s",
+      "language": "it",
+      "condition": "1s",
+      "source": "Buongiorno.",
+      "english": "Good morning.",
+      "file": "it-1s.flac",
+      "duration_s": 2.047125,
+      "sha256": "4e210f4eafc891bb79e85fe698aee38bba164333c210115842a62e0c39a58564"
+    },
+    {
+      "id": "it-3s",
+      "language": "it",
+      "condition": "3s",
+      "source": "Il treno parte alle nove e mezza.",
+      "english": "The train leaves at half past nine.",
+      "file": "it-3s.flac",
+      "duration_s": 4.033438,
+      "sha256": "7b15ef786c5efdf80fffe7467e0b5ecd1f55254804cc271f0aae275e8a5da685"
+    },
+    {
+      "id": "it-10s",
+      "language": "it",
+      "condition": "10s",
+      "source": "Porta la cartella blu alla riunione e dì a Maria che possiamo chiamarla dopo pranzo.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "it-10s.flac",
+      "duration_s": 11.002625,
+      "sha256": "945f711bc28ba40fa8e498e92c92b136c8690c9daa666720138ff4b686f08e29"
+    },
+    {
+      "id": "it-noise",
+      "language": "it",
+      "condition": "noise",
+      "source": "Il treno parte alle nove e mezza.",
+      "english": "The train leaves at half past nine.",
+      "file": "it-noise.flac",
+      "duration_s": 4.033438,
+      "sha256": "619aba1b0aa4aeea5d2d83488670e6ee7b99fb93e6a91eeb70ce807813b87e2f"
+    },
+    {
+      "id": "it-continuous",
+      "language": "it",
+      "condition": "continuous",
+      "source": "Porta la cartella blu alla riunione e dì a Maria che possiamo chiamarla dopo pranzo. Il treno parte alle nove e mezza. Porta la cartella blu alla riunione e dì a Maria che possiamo chiamarla dopo pranzo.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "it-continuous.flac",
+      "duration_s": 25.003813,
+      "sha256": "5fa9ff203027dd40f0513638911d8aba95964f8af3fd2348eb6e128beea9fc4c"
+    },
+    {
+      "id": "pt-1s",
+      "language": "pt",
+      "condition": "1s",
+      "source": "Bom dia.",
+      "english": "Good morning.",
+      "file": "pt-1s.flac",
+      "duration_s": 2.042375,
+      "sha256": "eb869ca877866ea3a93634c0a70ff6c74df04c0736645d83eeeff6916bc797b5"
+    },
+    {
+      "id": "pt-3s",
+      "language": "pt",
+      "condition": "3s",
+      "source": "O trem parte às nove e meia.",
+      "english": "The train leaves at half past nine.",
+      "file": "pt-3s.flac",
+      "duration_s": 4.025313,
+      "sha256": "b2f71a39c492bd979fa41a2e973db143f1ba2352011cb603ba984af681a951d6"
+    },
+    {
+      "id": "pt-10s",
+      "language": "pt",
+      "condition": "10s",
+      "source": "Traga a pasta azul para a reunião e diga à Maria que podemos ligar para ela depois do almoço.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "pt-10s.flac",
+      "duration_s": 11.008438,
+      "sha256": "774ea5e0a0bbae2b66c3c3be1a5fdd05bea4204bd97ff0b356a6f7165ab36d9f"
+    },
+    {
+      "id": "pt-noise",
+      "language": "pt",
+      "condition": "noise",
+      "source": "O trem parte às nove e meia.",
+      "english": "The train leaves at half past nine.",
+      "file": "pt-noise.flac",
+      "duration_s": 4.025313,
+      "sha256": "9d2122083f1786284843fb72afcac872fb28e44dcdb470b140900a7fb65c8fa1"
+    },
+    {
+      "id": "pt-continuous",
+      "language": "pt",
+      "condition": "continuous",
+      "source": "Traga a pasta azul para a reunião e diga à Maria que podemos ligar para ela depois do almoço. O trem parte às nove e meia. Traga a pasta azul para a reunião e diga à Maria que podemos ligar para ela depois do almoço.",
+      "english": "Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch. The train leaves at half past nine. Please bring the blue folder to the meeting, and tell Maria that we can call her after lunch.",
+      "file": "pt-continuous.flac",
+      "duration_s": 25.01175,
+      "sha256": "5f5a5e3021c1b7a8347d2df0059cab2dbb9f68136df2e49bfdcfce30e9b3b312"
+    },
+    {
+      "id": "silence",
+      "language": "en",
+      "condition": "silence",
+      "source": "",
+      "english": "",
+      "file": "silence.flac",
+      "duration_s": 10.0,
+      "sha256": "1e21c6aefd18366c616835b3595ddb9f47d3b234c46a3af26f1458d83b80a764"
+    }
+  ]
+}

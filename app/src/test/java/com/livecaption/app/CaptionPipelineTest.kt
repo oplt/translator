@@ -6,6 +6,7 @@ import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.domain.engine.SpeechRecognizer
 import com.livecaption.app.domain.engine.SpeechTranslationEngine
 import com.livecaption.app.domain.model.*
+import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.service.CaptionPipeline
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -22,8 +23,10 @@ class CaptionPipelineTest {
         var preparationDelay = 0L
         var recognitionDelay = 0L
         var translationDelay = 0L
+        val nativeCalls = mutableListOf<String>()
         override suspend fun prepare(language: Language) { delay(preparationDelay) }
         override suspend fun recognize(segment: SpeechSegment): RecognitionResult {
+            nativeCalls += "source:${segment.segmentId}:${segment.revision}"
             active++
             maxActive = maxOf(maxActive, active)
             try {
@@ -33,6 +36,7 @@ class CaptionPipelineTest {
             } finally { active-- }
         }
         override suspend fun translate(segment: SpeechSegment, source: Language, target: Language): String {
+            nativeCalls += "translation:${segment.segmentId}:${segment.revision}"
             delay(translationDelay)
             return "hello ${segment.revision}"
         }
@@ -67,6 +71,47 @@ class CaptionPipelineTest {
     }
 
     @Test
+    fun measuresFirstCaptionFinalAndTranslationWithMonotonicTime() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply {
+            preparationDelay = 5
+            recognitionDelay = 20
+            translationDelay = 30
+        }
+        val summaries = mutableListOf<String>()
+        fun clock() = (testScheduler.currentTime + 1) * 1_000_000L
+        val metrics = SessionMetrics({ true }, { summaries.add(it) }, ::clock)
+        val pipeline = CaptionPipeline(
+            segmentSource = { session ->
+                flow {
+                    val onset = clock()
+                    delay(100)
+                    emit(segment(session).copy(speechStartedNanos = onset, endpointNanos = clock()))
+                }
+            },
+            stopCapture = {},
+            recognizer = engine,
+            stabilizer = CaptionStabilizer(),
+            translator = engine,
+            captionRepository = repo,
+            settingsProvider = { UserSettings.DEFAULT },
+            scope = this,
+            metrics = metrics
+        )
+        pipeline.start()
+        advanceUntilIdle()
+
+        fun p50(name: String) = summaries.single { "metric=$name " in it }
+            .substringAfter("p50=").substringBefore(' ').toLong()
+        assertEquals(5L, p50("asr_model_load_ms"))
+        assertEquals(120L, p50("speech_start_to_first_caption_ms"))
+        assertEquals(20L, p50("endpoint_to_final_caption_ms"))
+        assertEquals(30L, p50("final_caption_to_translation_ms"))
+        assertEquals("hello 0", repo.captions.value.single().translatedText)
+        assertTrue(summaries.last().endsWith("complete=1"))
+    }
+
+    @Test
     fun slowInferenceDoesNotStopCaptureOrCreateParallelJobs() = runTest {
         val repo = InMemoryCaptionRepository()
         val engine = Engine().apply { recognitionDelay = 500 }
@@ -79,8 +124,63 @@ class CaptionPipelineTest {
         assertEquals(10, captured)
         assertTrue(repo.captions.value.isEmpty())
         advanceUntilIdle()
-        assertEquals(10, repo.captions.value.size)
+        assertEquals(10, repo.captions.value.count { it.translationStatus == TranslationStatus.COMPLETED })
         assertEquals(1, engine.maxActive)
+    }
+
+    @Test
+    fun finalTranslationBypassesAnOptionalPartialDebounce() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            emit(segment(session, revision = 0, final = false))
+            delay(100)
+            emit(segment(session, revision = 1))
+        } })
+
+        pipeline.start()
+        advanceTimeBy(101)
+
+        assertEquals(listOf("source:a:0", "source:a:1", "translation:a:1"), engine.nativeCalls)
+        assertEquals("hello 1", repo.captions.value.single().translatedText)
+    }
+
+    @Test
+    fun onlyLatestPartialPassesDebounce() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            emit(segment(session, revision = 0, final = false))
+            delay(100)
+            emit(segment(session, revision = 1, final = false))
+            delay(500)
+            emit(segment(session, revision = 2))
+        } })
+
+        pipeline.start()
+        advanceUntilIdle()
+
+        assertEquals(listOf("translation:a:1", "translation:a:2"),
+            engine.nativeCalls.filter { it.startsWith("translation:") })
+    }
+
+    @Test
+    fun sharedNativeEngineFinishesQueuedSourceFinalsBeforeStartingTranslation() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 100; translationDelay = 500 }
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            emit(segment(session, "a"))
+            delay(50)
+            emit(segment(session, "b"))
+        } })
+
+        pipeline.start()
+        advanceTimeBy(201)
+
+        assertEquals(listOf("source:a:0", "source:b:0", "translation:a:0"), engine.nativeCalls)
+        assertEquals(2, repo.captions.value.count { it.isFinal })
+        advanceUntilIdle()
+        assertTrue(repo.captions.value.all { it.translationStatus == TranslationStatus.COMPLETED })
     }
 
     @Test
@@ -130,14 +230,40 @@ class CaptionPipelineTest {
     fun overloadFailsExplicitlyAndReleasesResources() = runTest {
         val repo = InMemoryCaptionRepository()
         val engine = Engine().apply { recognitionDelay = 10_000 }
+        var stopRequests = 0
         val pipeline = pipeline(this, repo, engine, { session -> flow {
             repeat(AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY + 2) { emit(segment(session, "$it")) }
-        } })
+        } }, { stopRequests++ })
         pipeline.start()
+        runCurrent()
+        assertEquals(SessionState.Stopping, repo.sessionState.value)
+        assertEquals(1, stopRequests)
         advanceUntilIdle()
         assertTrue(repo.sessionState.value is SessionState.FatalError)
+        assertEquals((0 until AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY).map { it.toString() },
+            repo.captions.value.map { it.segmentId })
         assertEquals(1, engine.released)
         assertEquals(0f, repo.audioLevel.value)
+    }
+
+    @Test
+    fun overloadStopsCaptureEarlyEnoughToDrainBufferedFinals() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 100 }
+        val highWaterMark = AppConfig.RECOGNITION_RESULT_QUEUE_CAPACITY - AppConfig.RECOGNITION_DRAIN_RESERVE_ITEMS
+        var stopRequested = false
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            repeat(highWaterMark) { emit(segment(session, "$it")) }
+            assertTrue(stopRequested)
+            emit(segment(session, "flush"))
+        } }, { stopRequested = true })
+        pipeline.start()
+        advanceUntilIdle()
+
+        val failure = repo.sessionState.value as SessionState.FatalError
+        assertTrue(failure.error.toString().contains("Start again"))
+        assertEquals((0 until highWaterMark).map { it.toString() } + "flush",
+            repo.captions.value.map { it.segmentId })
     }
 
     @Test

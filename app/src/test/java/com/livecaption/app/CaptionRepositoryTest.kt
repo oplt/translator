@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -147,5 +148,28 @@ class CaptionRepositoryTest {
         repository.setAudioLevel(0.42f)
         assertEquals(SessionState.Listening, repository.sessionState.value)
         assertEquals(0.42f, repository.audioLevel.value, 0.0001f)
+    }
+
+    @Test
+    fun isRevisionCurrentReflectsActivePartialsAndFinalizedHistory() = runBlocking {
+        assertFalse(repository.isRevisionCurrent("s1", "seg1", 0))
+        repository.upsertCaption(caption(revision = 0, text = "hal"))
+        assertTrue(repository.isRevisionCurrent("s1", "seg1", 0))
+
+        repository.upsertCaption(caption(revision = 1, text = "hallo", isFinal = true))
+        assertFalse(repository.isRevisionCurrent("s1", "seg1", 0))
+        assertTrue(repository.isRevisionCurrent("s1", "seg1", 1))
+
+        repository.resetSession("s1")
+        assertFalse(repository.isRevisionCurrent("s1", "seg1", 1))
+    }
+
+    @Test
+    fun publicationPreservesCreatedOrderForFastPathAndOutOfOrderSegments() = runBlocking {
+        repository.upsertCaption(caption(segmentId = "a", isFinal = true).copy(createdAtMs = 100L))
+        repository.upsertCaption(caption(segmentId = "b", isFinal = true).copy(createdAtMs = 300L))
+        repository.upsertCaption(caption(segmentId = "c", isFinal = true).copy(createdAtMs = 200L))
+        repository.upsertCaption(caption(segmentId = "p", isFinal = false).copy(createdAtMs = 400L))
+        assertEquals(listOf("a", "c", "b", "p"), repository.captions.value.map { it.segmentId })
     }
 }

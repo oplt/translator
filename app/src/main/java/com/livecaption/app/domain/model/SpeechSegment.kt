@@ -11,7 +11,10 @@ data class SpeechSegment(
     val samples: ShortArray,
     val startTimestampMs: Long,
     val endTimestampMs: Long,
-    val isFinal: Boolean
+    val isFinal: Boolean,
+    val speechStartedNanos: Long = 0,
+    val endpointNanos: Long = 0,
+    val forcedCut: Boolean = false
 ) {
     val durationMs: Long get() = endTimestampMs - startTimestampMs
 
