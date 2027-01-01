@@ -10,12 +10,38 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class VadCaptureFailureTest {
+    @Test
+    fun frameGapIsReportedAfterActiveSpeechIsFlushed() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("vadFailureFixture") == "true")
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val frames = flow {
+            emit(AudioFrame(16_000, ShortArray(320) { 1000 }, 20L, 0f))
+            emit(AudioFrame(16_000, ShortArray(320) { 1000 }, 100L, 0f))
+            awaitCancellation()
+        }
+        val received = mutableListOf<SpeechSegment>()
+        var failure: Throwable? = null
+
+        withTimeout(1_000) {
+            VoiceActivityDetector(File(cache, "vad-failure.onnx").path,
+                profile = SegmentationProfile(minSilenceMs = 2_000))
+                .segments("gap", frames, partialIntervalMs = { null })
+                .catch { failure = it }
+                .collect { received += it }
+        }
+
+        assertTrue(received.all { it.isFinal })
+        assertTrue(failure?.message?.startsWith("Audio frame gap:") == true)
+    }
+
     @Test
     fun sourceFailureFlushesActiveSpeechBeforeReportingError() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("vadFailureFixture") == "true")

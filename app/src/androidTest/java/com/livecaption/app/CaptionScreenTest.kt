@@ -23,6 +23,8 @@ import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
 import com.livecaption.app.domain.model.TranslationStatus
 import com.livecaption.app.domain.model.UserSettings
+import com.livecaption.app.domain.glasses.GlassesInputSource
+import com.livecaption.app.domain.glasses.GlassesLifecycleState
 import com.livecaption.app.ui.caption.CaptionScreen
 import com.livecaption.app.ui.caption.CaptionUiState
 import com.livecaption.app.ui.components.CaptionItem
@@ -159,6 +161,28 @@ class CaptionScreenTest {
         }
         composeRule.onNodeWithContentDescription("Start recording").performClick()
         assertTrue(started)
+    }
+
+    @Test
+    fun selectedDisconnectedGlassesAreShownWhileIdle() {
+        val state = CaptionUiState(
+            sessionState = SessionState.Idle,
+            modelsReady = true,
+            inputSource = GlassesInputSource.GLASSES,
+            glassesConnection = GlassesLifecycleState.Disconnected
+        )
+        composeRule.setContent {
+            Theme {
+                CaptionScreen(
+                    state = state,
+                    onStart = {}, onPause = {}, onResume = {}, onStop = {},
+                    onClear = {}, onOpenSettings = {}, onOpenModels = {},
+                    onChangeLanguages = { _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Glasses disconnected").assertIsDisplayed()
     }
 
     @Test

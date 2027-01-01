@@ -99,7 +99,7 @@ class AudioRecorder(
                     throw AudioCaptureException(AppError.AudioCaptureFailure("AudioRecord read error: $read"))
                 }
                 if (read == 0) continue
-                val captured = metrics?.now() ?: 0L
+                val captured = System.nanoTime()
                 if (previousRead != 0L) {
                     val gap = captured - previousRead
                     metrics?.elapsed("capture_read_gap_ms", previousRead, captured)

@@ -7,18 +7,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.livecaption.app.core.AppError
 import com.livecaption.app.di.AppContainer
@@ -26,6 +26,9 @@ import com.livecaption.app.domain.model.SessionState
 import com.livecaption.app.service.CaptionService
 import com.livecaption.app.ui.navigation.AppNavigation
 import com.livecaption.app.ui.theme.Theme
+import com.livecaption.app.data.glasses.simulator.XgGlassSimulatorAdapter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Compose entry point.
@@ -33,10 +36,12 @@ import com.livecaption.app.ui.theme.Theme
  * - Runtime RECORD_AUDIO and POST_NOTIFICATIONS permission handling with rationale
  * - Starts CaptionService only from an explicit visible user action
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private var pendingStartAfterPermission by mutableStateOf(false)
     private var showMicRationale by mutableStateOf(false)
+    private var pendingGlassesConnect by mutableStateOf(false)
+    private val simulatorDisplay = MutableStateFlow("")
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -53,19 +58,29 @@ class MainActivity : ComponentActivity() {
         pendingStartAfterPermission = false
     }
 
+    private val glassesPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = glassesPermissions().all { results[it] == true || hasPermission(it) }
+        pendingGlassesConnect = false
+        if (!granted) {
+            AppContainer.glassesLifecycle.reportPermissionDenied(
+                "Camera permission denied"
+            )
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            AppContainer.glassesLifecycle.connect()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppContainer.configureGlassesConnection(XgGlassSimulatorAdapter(this) { simulatorDisplay.value = it })
 
         setContent {
-            val sessionState by AppContainer.captionRepository.sessionState
-                .collectAsStateWithLifecycle()
-
-            LaunchedEffect(sessionState) {
-                if (sessionState is SessionState.FatalError) {
-                    stopService(Intent(this@MainActivity, CaptionService::class.java))
-                }
-            }
+            val simulatorText by simulatorDisplay.collectAsStateWithLifecycle()
 
             if (showMicRationale) {
                 Theme {
@@ -101,7 +116,9 @@ class MainActivity : ComponentActivity() {
                 onPauseRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_PAUSE) },
                 onResumeRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_RESUME) },
                 onStopRequested = { sendServiceAction(com.livecaption.app.service.NotificationHelper.ACTION_STOP) },
-                onOpenAppSettings = { openAppSettings() }
+                onOpenAppSettings = { openAppSettings() },
+                onRequestGlassesPermissions = { requestGlassesPermissions() },
+                simulatorDisplayText = simulatorText
             )
         }
     }
@@ -132,6 +149,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestGlassesPermissions() {
+        val missing = glassesPermissions().filterNot(::hasPermission)
+        if (missing.isEmpty()) {
+            lifecycleScope.launch {
+                AppContainer.glassesLifecycle.connect()
+            }
+        } else {
+            pendingGlassesConnect = true
+            glassesPermissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    // The active simulator adapter binds CameraX; it does not scan for nearby devices.
+    private fun glassesPermissions(): List<String> = listOf(Manifest.permission.CAMERA)
+
     private fun openAppSettings() {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -141,6 +173,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCaptionService() {
+        if (!AppContainer.glassesLifecycle.canStartCapture()) {
+            AppContainer.captionRepository.setSessionState(
+                SessionState.FatalError(
+                    AppError.ResourceFailure(
+                        "smart glasses",
+                        "Connect glasses and verify microphone availability before starting capture"
+                    )
+                )
+            )
+            return
+        }
         val intent = Intent(this, CaptionService::class.java).apply {
             action = com.livecaption.app.service.NotificationHelper.ACTION_START
         }

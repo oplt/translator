@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
+import com.livecaption.app.domain.glasses.GlassesInputSource
+import com.livecaption.app.domain.glasses.GlassesLifecycleState
 import com.livecaption.app.ui.components.AudioIndicator
 import com.livecaption.app.ui.components.CaptionList
 import com.livecaption.app.ui.components.LanguageSelector
@@ -39,9 +41,11 @@ fun CaptionScreen(
     onClear: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenGlasses: () -> Unit = {},
     onChangeLanguages: (Language, Language) -> Unit,
     onChangeFontSize: (Int) -> Unit = {},
-    onOpenAppSettings: () -> Unit = {}
+    onOpenAppSettings: () -> Unit = {},
+    simulatorDisplayText: String? = null
 ) {
     val view = LocalView.current
     val active = state.sessionState == SessionState.Listening ||
@@ -148,6 +152,9 @@ fun CaptionScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onOpenGlasses) {
+                        Text("Glasses")
+                    }
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier.semantics { contentDescription = "Settings" }
@@ -250,8 +257,23 @@ fun CaptionScreen(
             SessionStatusBar(
                 sessionState = state.sessionState,
                 modelsReady = state.modelsReady,
-                audioLevel = state.audioLevel
+                audioLevel = state.audioLevel,
+                inputSource = state.inputSource,
+                processingDelayed = state.processingDelayed,
+                glassesConnection = state.glassesConnection
             )
+
+            if (simulatorDisplayText != null) {
+                Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                        Text("Simulated glasses", color = MaterialTheme.colorScheme.inverseOnSurface,
+                            style = MaterialTheme.typography.labelSmall)
+                        Text(simulatorDisplayText.ifEmpty { "Waiting for captions" },
+                            color = MaterialTheme.colorScheme.inverseOnSurface,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
@@ -282,7 +304,10 @@ fun CaptionScreen(
 private fun SessionStatusBar(
     sessionState: SessionState,
     modelsReady: Boolean,
-    audioLevel: Float
+    audioLevel: Float,
+    inputSource: GlassesInputSource,
+    processingDelayed: Boolean,
+    glassesConnection: GlassesLifecycleState
 ) {
     val isError = sessionState is SessionState.FatalError || sessionState is SessionState.RecoverableError
     if (isError) {
@@ -315,11 +340,19 @@ private fun SessionStatusBar(
     }
 
     val (statusColor, statusText) = when (sessionState) {
-        SessionState.Listening -> MaterialTheme.colorScheme.primary to "Listening"
+        SessionState.Listening ->
+            if (processingDelayed) MaterialTheme.colorScheme.tertiary to "Processing delayed"
+            else MaterialTheme.colorScheme.primary to "Listening"
         SessionState.Paused -> MaterialTheme.colorScheme.secondary to "Microphone paused"
         SessionState.Preparing -> MaterialTheme.colorScheme.primary to "Loading speech model…"
         SessionState.Stopping -> MaterialTheme.colorScheme.secondary to "Finishing captions…"
-        SessionState.Idle -> if (modelsReady) {
+        SessionState.Idle -> if (inputSource == GlassesInputSource.GLASSES &&
+            glassesConnection != GlassesLifecycleState.Connected
+        ) {
+            MaterialTheme.colorScheme.tertiary to
+                if (glassesConnection == GlassesLifecycleState.Connecting) "Connecting glasses…"
+                else "Glasses disconnected"
+        } else if (modelsReady) {
             MaterialTheme.colorScheme.primary to "Ready"
         } else {
             MaterialTheme.colorScheme.outline to "Offline models required"
@@ -338,6 +371,13 @@ private fun SessionStatusBar(
                 text = statusText,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = " · " + if (inputSource == GlassesInputSource.GLASSES)
+                    "Smart glasses"
+                else "Phone",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (sessionState == SessionState.Listening) {

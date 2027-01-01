@@ -1,0 +1,197 @@
+The phone can continue running speech recognition and translation locally, while the glasses provide the microphone and display.
+The main work is adding a device connection, a glasses audio source, and a display adapter.
+
+
+
+## Proposed architecture
+
+```mermaid
+flowchart TD
+    G["Glasses microphone"] --> A["Glasses SDK audio adapter"]
+    A --> N["Audio normalization and buffering"]
+    N --> V["Existing VAD and speech pipeline"]
+    V --> R["Caption repository"]
+    R --> P["Phone caption screen"]
+    R --> D["Glasses caption presenter"]
+    D --> S["Glasses SDK display adapter"]
+    S --> L["Lens display"]
+```
+
+The phone remains responsible for model execution.
+The glasses adapter supplies audio and receives display updates. A phone-microphone adapter remains available as a fallback and for testing.
+
+### Proposed additions
+
+These are proposed files to work on. those folders and files exist and implement the flow in those files or add new ones if necessary:
+
+```text
+app/src/main/java/com/livecaption/app/
+├── domain/
+│   ├── audio/
+│   │   └── AudioSource.kt
+│   └── glasses/
+│       ├── GlassesConnection.kt
+│       ├── GlassesCapabilities.kt
+│       └── GlassesDisplay.kt
+├── data/
+│   ├── audio/
+│   │   ├── PhoneAudioSource.kt
+│   │   └── AudioFrameNormalizer.kt
+│   └── glasses/
+│       ├── fake/
+│       │   └── FakeGlassesAdapter.kt
+│       └── eveng2/
+│           ├── EvenG2Connection.kt
+│           ├── EvenG2AudioSource.kt
+│           └── EvenG2Display.kt
+├── service/
+│   └── GlassesCaptionPresenter.kt
+└── ui/
+    └── glasses/
+        ├── GlassesScreen.kt
+        └── GlassesViewModel.kt
+```
+
+For the MVP, these can remain packages in the existing Android app.
+Separate Gradle modules can come later if additional manufacturers make them useful.
+
+---
+
+## Roadmap
+
+### Phase 0 — Simulator and hardware feasibility
+1. Run the xg.glass Android simulator sample. Verify that its simulated microphone and text display work on your development machine. The SDK documents both capabilities in its Android simulator.
+2. Check compatibility with LiveCaption. Build a small isolated test using your app’s Kotlin and Gradle configuration. Check SDK dependencies, emulator support, APK size, and whether the SDK’s privacy behavior fits your offline requirements.
+3. Prove the audio path. Feed simulated microphone audio into LiveCaption’s existing VAD, Whisper, and Bergamot pipeline. Verify audio format, timestamps, interruption handling, and detection of missing audio frames.
+4. Prove the display path. Send captions from CaptionRepository to a simulated glasses display. Test partial captions, final translations, updates arriving late, and clearing the display.
+5. Investigate the real Rokid integration. Confirm the exact model, developer access, licensing, price, and availability. The documented adapter requires a device serial-number license and developer client secret; it also calls for physical-device validation of microphone and connection behavior.
+6. Record the decision. If the simulator and SDK work with your app and Rokid access is practical, adopt them for the next phases. If not, retain the app interfaces and evaluate another adapter.
+Phase 0 success means: you can speak into a simulated input and see the resulting Dutch caption and English translation in a simulated glasses display. It does not mean Rokid hardware has been validated.
+
+
+### Phase 1 — Introduce a reusable audio-source boundary
+
+**Goal:** Let the existing pipeline accept either phone or glasses audio.
+
+1. Define an `AudioSource` contract that provides a `Flow<AudioFrame>` and explicit start, stop, and cleanup behavior.
+2. Wrap the current `AudioRecorder` as `PhoneAudioSource`, preserving existing behavior.
+3. Change `AppContainer.createPipeline()` to inject the selected source into `VoiceActivityDetector`.
+4. Add a normalization layer for sample rate, channel count, PCM format, frame size, timestamps, and audio level. Bypass unnecessary conversion when the device already supplies compatible PCM.
+5. Preserve the existing single-session guard and error handling.
+6. Test with fake sources: ordered frames, source failure, cancellation, pause/resume, and flush of active speech on failure.
+
+**Exit criterion:** The phone microphone behaves as before, and a simulated glasses source can feed recorded PCM through the existing pipeline.
+
+**Estimate:** 4–7 working days.
+
+### Phase 2 — Add pairing and device lifecycle
+
+**Goal:** Connect to one supported glasses model reliably.
+
+1. Implement a vendor adapter for discovery, authorization, connection, disconnection, and device capabilities.
+2. Add a **Smart glasses** screen with:
+   - Connect/disconnect.
+   - Connection and microphone availability.
+   - Selected input source: phone or glasses.
+   - Display availability and device-specific status.
+3. Handle permission denial, Bluetooth being disabled, out-of-range disconnection, and incompatible firmware.
+4. Add the Bluetooth permissions appropriate to the Android version and the SDK’s connection method. Android 12+ uses runtime nearby-device permissions for relevant scanning and connections; Android 10–11 require their own legacy handling.
+5. Review the foreground service design for the actual integration. Depending on capture and connection behavior, `connectedDevice` service requirements may apply alongside—or differently from—the current microphone service. Validate on Android 10 through the supported current versions, especially background-start restrictions.
+
+**Exit criterion:** The user can connect, disconnect, and recover from common connection failures without starting audio accidentally.
+
+**Estimate:** 1–2 weeks.
+
+### Phase 3 — Use the glasses microphone
+
+**Goal:** Generate phone captions from speech captured by the glasses.
+
+1. Implement `EvenG2AudioSource`, or the equivalent for the selected device.
+2. Feed its audio through the same bounded pipeline used by the phone microphone.
+3. Preserve sample ordering and track capture timing. Detect gaps, stalled callbacks, and queue saturation.
+4. On disconnect, stop capture and flush any available active speech. Show a clear status.
+5. Offer **explicit** fallback to the phone microphone. If automatic fallback is later added, make it an opt-in preference and visibly announce the source change.
+6. Display the active input source in the app and foreground notification.
+
+**Important design detail:** Do not silently drop old audio to make the stream appear live. If the device or phone cannot keep up, report that speech may have been missed, consistent with the latest commit’s approach.
+
+**Exit criterion:** A conversation captured from the glasses produces captions and translations on the phone, including during screen-off operation where supported.
+
+**Estimate:** 1–2 weeks.
+
+### Phase 4 — Display captions on the lenses
+
+**Goal:** Send legible, current captions to the glasses.
+
+1. Subscribe to the existing `CaptionRepository` from a session-owned `GlassesCaptionPresenter`.
+2. Build display state from the existing `sessionId`, `segmentId`, `revision`, `isFinal`, and `translationStatus`.
+3. Send updates through the vendor display API. Keep a **bounded, latest-state display queue** so slow Bluetooth writes cannot block speech recognition.
+4. Coalesce obsolete partial updates. Reject stale session and revision updates so an old translation cannot replace a newer caption.
+5. Clear or replace stale text on stop, disconnect, or a new session.
+6. Add display modes:
+   - **Translation only** — recommended default for a small display.
+   - **Original only**.
+   - **Original + translation**, where the device can display both legibly.
+7. Make text length, line count, update rate, and reading time device-specific and configurable where the SDK permits.
+
+Example of a bilingual layout:
+
+> **NL:** Waar is het station?
+> **EN:** Where is the station?
+
+On a small display, the translation-only version may be much easier to read. Font size, placement, scrolling, and layout controls must be verified against the chosen SDK rather than assumed. Even’s public documentation describes limitations on some display controls.
+
+**Exit criterion:** Partial source text and finalized translations appear without mixing phrases or remaining indefinitely stale; the user can read them comfortably on the actual device.
+
+**Estimate:** 1–2 weeks.
+
+### Phase 5 — Improve live usability
+
+**Goal:** Make the experience useful during real conversations.
+
+- Measure delay from speech to source caption and from phrase completion to translation on both the phone and glasses.
+- Tune VAD endpointing, recognition model selection, display update rate, and line wrapping using measurements.
+- Show a subtle **listening**, **paused**, **disconnected**, or **processing delayed** state.
+- Avoid flickering by limiting redraws and keeping finalized text stable long enough to read.
+- Test conversations with several speakers, background noise, accents, and Dutch as spoken in Belgium.
+- Test whether the glasses microphone captures the other speaker adequately at normal conversational distances. A microphone close to the wearer does not automatically make distant speech clear.
+- Keep existing data behavior: captions and audio in bounded memory, with no transcript or audio logs.
+
+**Exit criterion:** A representative user can follow a sustained conversation without unacceptable caption lag, unreadable text, or unexplained audio loss.
+
+**Estimate:** 1–2 weeks, depending on measured performance.
+
+### Phase 6 — Device testing and release preparation
+
+**Goal:** Validate the full flow before distributing it.
+
+Test the following on physical hardware:
+
+| Area | Acceptance tests |
+|---|---|
+| Connection | Pair, reconnect, out of range, battery depletion, Bluetooth off, firmware mismatch. |
+| Audio | Quiet speech, noisy environments, continuous speech, rapid speaker changes, missing frames, and phone microphone fallback. |
+| Display | Long phrases, Unicode and accented characters, partial revisions, translation failures, clearing, and readability in different lighting. |
+| Lifecycle | Lock screen, background, phone call interruptions, permission revocation, pause, stop, process death, and service cleanup. |
+| Offline and privacy | Airplane-mode test after setup, network trace for vendor SDK behavior, and verification that audio and captions are not persisted unexpectedly. |
+| Performance | At least a 30-minute session; record phone and glasses battery, heat, memory, queue age, dropped frames, and latency percentiles. |
+| Release build | Repeat core tests with the signed, minified release build and verify native library compatibility. |
+
+Set performance targets after the Phase 0 baseline. As an initial engineering target, I would aim for **a visible source update within roughly 2 seconds of speech** and a **final translation within roughly 3 seconds after a phrase ends**, measured at the lens. These are goals, not guarantees; Whisper model size, phone performance, speech segmentation, and the glasses SDK will affect the result.
+
+**Estimate:** 1–2 weeks, plus time to fix findings.
+
+## Suggested delivery order
+
+| Milestone | Result | Rough cumulative effort |
+|---|---|---:|
+| Hardware proof | Show text and receive audio from one glasses model | 3–7 days |
+| Audio integration | Glasses microphone → existing phone captions | 2–4 weeks |
+| Full MVP | Glasses microphone → local transcription and translation → lens display | 4–7 weeks |
+| Tested release candidate | Lifecycle, offline, readability, battery, and real-device validation | 6–10 weeks |
+
+These are planning estimates for one developer and exclude hardware procurement, vendor approval delays, and major SDK compatibility issues.
+
+**My recommendation:** Start with Phase 0 and a single device. If Even G2 enterprise access is available, its documented audio format makes it a particularly practical candidate for your current 16 kHz pipeline. Once the full flow works on one model, the same interfaces can support additional glasses without changing the recognition and translation engines.
+
+Which smart glasses do you currently own, or are you planning to buy? Their exact model determines whether we can use their microphone, their lens display, or both.

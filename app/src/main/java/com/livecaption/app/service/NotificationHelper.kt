@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.livecaption.app.MainActivity
 import com.livecaption.app.R
+import com.livecaption.app.domain.glasses.GlassesInputSource
 
 /**
  * Foreground-service notification channel and persistent notification.
@@ -23,6 +24,9 @@ class NotificationHelper(private val context: Context) {
         const val ACTION_PAUSE = "com.livecaption.app.action.PAUSE"
         const val ACTION_RESUME = "com.livecaption.app.action.RESUME"
         const val ACTION_STOP = "com.livecaption.app.action.STOP"
+
+        fun inputSourceLabel(source: GlassesInputSource): String =
+            if (source == GlassesInputSource.GLASSES) "Smart glasses" else "Phone"
     }
 
     fun createChannel() {
@@ -38,7 +42,11 @@ class NotificationHelper(private val context: Context) {
         manager.createNotificationChannel(channel)
     }
 
-    fun buildNotification(isPaused: Boolean): Notification {
+    fun buildNotification(
+        isPaused: Boolean,
+        inputSource: GlassesInputSource = GlassesInputSource.PHONE,
+        processingDelayed: Boolean = false
+    ): Notification {
         val contentIntent = PendingIntent.getActivity(
             context, 0,
             Intent(context, MainActivity::class.java).apply {
@@ -68,7 +76,10 @@ class NotificationHelper(private val context: Context) {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Live Caption")
-            .setContentText(if (isPaused) "Paused" else "Listening…")
+            .setContentText(
+                (if (isPaused) "Paused" else if (processingDelayed) "Processing delayed" else "Listening…") +
+                    " · " + inputSourceLabel(inputSource)
+            )
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setSilent(true)

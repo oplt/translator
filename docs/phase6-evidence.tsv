@@ -1,0 +1,44 @@
+row	status	evidence
+connection.pair	BLOCKED	Physical phone and supported glasses evidence is unavailable
+connection.reconnect	BLOCKED	Physical phone and supported glasses evidence is unavailable
+connection.out_of_range	BLOCKED	Physical phone and supported glasses evidence is unavailable
+connection.battery_depletion	BLOCKED	Physical phone and supported glasses evidence is unavailable
+connection.bluetooth_off	BLOCKED	Physical phone and supported glasses evidence is unavailable
+connection.firmware_mismatch	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.quiet	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.noisy	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.continuous	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.speaker_changes	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.missing_frames	BLOCKED	Physical phone and supported glasses evidence is unavailable
+audio.phone_fallback	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.long_phrases	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.unicode	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.partial_revisions	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.translation_failure	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.clearing	BLOCKED	Physical phone and supported glasses evidence is unavailable
+display.readability	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.lock_screen	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.background	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.phone_call	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.permission_revocation	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.pause	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.stop	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.process_death	BLOCKED	Physical phone and supported glasses evidence is unavailable
+lifecycle.service_cleanup	BLOCKED	Physical phone and supported glasses evidence is unavailable
+privacy.airplane_mode	BLOCKED	Physical phone and supported glasses evidence is unavailable
+privacy.vendor_network_trace	BLOCKED	Physical phone and supported glasses evidence is unavailable
+privacy.persistence	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.session30m	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.battery	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.heat	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.memory	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.queue_age	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.dropped_frames	BLOCKED	Physical phone and supported glasses evidence is unavailable
+performance.latency_percentiles	BLOCKED	Physical phone and supported glasses evidence is unavailable
+release.native_compatibility	BLOCKED	No physical arm64 phone was supplied for native runtime checks
+release.signed_core_tests	BLOCKED	No distribution signing key or physical arm64 phone was supplied
+release.unit_suite	PASS	Full app debug unit suite passed on 2027-01-01
+release.release_build	PASS	Unsigned minified arm64 release APK assembled by verifyRelease
+release.native_packaging	PASS	verifyRelease checked arm64 ONNX and sherpa JNI libraries and excluded other ABIs
+release.manifest	PASS	verifyRelease checked package SDK microphone permissions and service type
+release.signing_config	BLOCKED	No distribution signing key was supplied

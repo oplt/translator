@@ -1,6 +1,17 @@
 {
   "version": "synthetic-v1",
   "provenance": "Original prompts and synthesized voices. No human recordings.",
+  "coverage": {
+    "synthetic_multi_speaker": false,
+    "belgian_dutch_accent": false,
+    "physical_glasses_distance": false,
+    "required_real_recordings": [
+      "multiple-speaker-conversation",
+      "Belgian-Dutch-accent",
+      "normal-conversational-distance",
+      "glasses-microphone-distance"
+    ]
+  },
   "clips": [
     {
       "id": "en-1s",

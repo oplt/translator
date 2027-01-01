@@ -17,6 +17,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven { url = uri("https://maven.rokid.com/repository/maven-public/") }
+            }
+            filter {
+                includeGroupByRegex("com\\.rokid(\\..+)?")
+            }
+        }
         // Sherpa-ONNX AAR must be placed in app/libs/ as a local file dependency
         // No additional remote repository is needed for it
     }

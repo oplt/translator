@@ -10,7 +10,11 @@ import com.livecaption.app.domain.model.SessionState
 import com.livecaption.app.ui.caption.*
 import com.livecaption.app.ui.models.*
 import com.livecaption.app.ui.settings.*
+import com.livecaption.app.ui.glasses.*
 import com.livecaption.app.ui.theme.Theme
+import com.livecaption.app.di.AppContainer
+import com.livecaption.app.data.glasses.simulator.XgGlassSimulatorAdapter
+import com.livecaption.app.domain.glasses.GlassesLifecycleState
 
 @Composable
 fun AppNavigation(
@@ -18,16 +22,20 @@ fun AppNavigation(
     onPauseRequested: () -> Unit,
     onResumeRequested: () -> Unit,
     onStopRequested: () -> Unit,
-    onOpenAppSettings: () -> Unit = {}
+    onOpenAppSettings: () -> Unit = {},
+    onRequestGlassesPermissions: () -> Unit = {},
+    simulatorDisplayText: String = ""
 ) {
     var page by rememberSaveable { mutableStateOf("captions") }
     val captions: CaptionViewModel = viewModel()
     val models: ModelViewModel = viewModel()
     val settings: SettingsViewModel = viewModel()
+    val glasses: GlassesViewModel = viewModel()
     val state by captions.state.collectAsStateWithLifecycle()
     val modelState by models.state.collectAsStateWithLifecycle()
     val preferences by settings.settings.collectAsStateWithLifecycle()
     val error by settings.error.collectAsStateWithLifecycle()
+    val glassesState by glasses.state.collectAsStateWithLifecycle()
 
     val currentModels = modelState.models.filter {
         it.isNeededFor(preferences.sourceLanguage) || it.type == "asr"
@@ -63,6 +71,16 @@ fun AppNavigation(
                 onDeleteModel = models::delete,
                 onCancelDownload = models::cancelDownload
             )
+            "glasses" -> {
+                GlassesScreen(
+                    state = glassesState,
+                    onBack = { page = "captions" },
+                    onDisconnect = glasses::disconnect,
+                    onSelectPhone = glasses::selectPhone,
+                    onSelectGlasses = glasses::selectGlasses,
+                    onRequestPermissions = onRequestGlassesPermissions
+                )
+            }
             else -> CaptionScreen(
                 state = state,
                 onStart = onStartRequested,
@@ -72,9 +90,14 @@ fun AppNavigation(
                 onClear = captions::clear,
                 onOpenSettings = { page = "settings" },
                 onOpenModels = { page = "models" },
+                onOpenGlasses = { page = "glasses" },
                 onChangeLanguages = captions::changeLanguages,
                 onChangeFontSize = captions::changeFontSize,
-                onOpenAppSettings = onOpenAppSettings
+                onOpenAppSettings = onOpenAppSettings,
+                simulatorDisplayText = simulatorDisplayText.takeIf {
+                    glassesState.connection == GlassesLifecycleState.Connected &&
+                        AppContainer.glassesDisplay is XgGlassSimulatorAdapter
+                }
             )
         }
     }

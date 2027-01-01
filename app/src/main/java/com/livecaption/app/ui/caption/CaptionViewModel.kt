@@ -6,6 +6,9 @@ import com.livecaption.app.core.AppError
 import com.livecaption.app.di.AppContainer
 import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
+import com.livecaption.app.domain.model.Caption
+import com.livecaption.app.domain.model.UserSettings
+import com.livecaption.app.domain.glasses.GlassesLifecycleUiState
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +27,18 @@ class CaptionViewModel : ViewModel() {
         }
     }
     val state = combine(repository.captions, repository.sessionState, repository.audioLevel,
-        settings.settings, ready) { captions, session, level, preferences, modelsReady ->
+        settings.settings, ready, AppContainer.glassesLifecycle.state,
+        AppContainer.processingDelayed) { values ->
+        val captions = values[0] as List<Caption>
+        val session = values[1] as SessionState
+        val level = values[2] as Float
+        val preferences = values[3] as UserSettings
+        val modelsReady = values[4] as Boolean
+        val glasses = values[5] as GlassesLifecycleUiState
+        val processingDelayed = values[6] as Boolean
         CaptionUiState(captions.takeLast(preferences.captionHistoryLimit), session,
-            preferences.sourceLanguage, preferences.targetLanguage, level, modelsReady, preferences)
+            preferences.sourceLanguage, preferences.targetLanguage, level, modelsReady, preferences,
+            glasses.inputSource, processingDelayed, glasses.connection)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CaptionUiState())
 
     fun clear() { viewModelScope.launch { repository.clearHistory() } }

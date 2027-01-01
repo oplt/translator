@@ -54,6 +54,7 @@ object AppConfig {
     const val TRANSLATION_QUEUE_CAPACITY = RECOGNITION_RESULT_QUEUE_CAPACITY + 1
     const val TRANSLATION_QUEUE_MAX_BYTES = 4 * 1024 * 1024
     const val SESSION_DRAIN_TIMEOUT_MS = 120_000L
+    const val AUDIO_SOURCE_CLEANUP_TIMEOUT_MS = 1_000L
 
     // Bounded caption history
     const val MAX_CAPTION_HISTORY_SIZE = 500

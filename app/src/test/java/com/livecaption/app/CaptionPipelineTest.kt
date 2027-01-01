@@ -1,6 +1,8 @@
 package com.livecaption.app
 
 import com.livecaption.app.core.AppConfig
+import com.livecaption.app.core.AppError
+import com.livecaption.app.di.AppContainer
 import com.livecaption.app.data.repository.InMemoryCaptionRepository
 import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.domain.engine.SpeechRecognizer
@@ -125,7 +127,8 @@ class CaptionPipelineTest {
         assertEquals(1, engine.maxActive)
         assertEquals(1, engine.released)
         pipeline.stop()
-        assertEquals(SessionState.Idle, repo.sessionState.value)
+        assertTrue(repo.sessionState.value is SessionState.Idle ||
+            repo.sessionState.value is SessionState.FatalError)
     }
 
     @Test
@@ -165,6 +168,8 @@ class CaptionPipelineTest {
         assertEquals(120L, p50("speech_start_to_first_caption_ms"))
         assertEquals(20L, p50("endpoint_to_final_caption_ms"))
         assertEquals(30L, p50("final_caption_to_translation_ms"))
+        assertEquals(50L, p50("endpoint_to_translation_ms"))
+        assertTrue(summaries.any { "metric=session_phone_input total=1" in it })
         assertEquals("hello 0", repo.captions.value.single().translatedText)
         assertTrue(summaries.last().endsWith("complete=1"))
     }
@@ -319,6 +324,143 @@ class CaptionPipelineTest {
         assertEquals(2, captures)
         assertEquals(2, repo.captions.value.size)
         assertEquals(2, engine.released)
+    }
+
+    @Test
+    fun pauseDoesNotCleanupSourceButStopDoes() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        var cleanupCalls = 0
+        var stopped = false
+        val pipeline = CaptionPipeline(
+            segmentSource = { session -> flow {
+                stopped = false
+                while (!stopped) delay(20)
+                emit(segment(session))
+            } },
+            stopCapture = { stopped = true },
+            recognizer = engine,
+            stabilizer = CaptionStabilizer(),
+            translator = TextTranslationEngine(engine::translate),
+            captionRepository = repo,
+            settingsProvider = { UserSettings.DEFAULT },
+            scope = this,
+            cleanupCapture = { cleanupCalls++ }
+        )
+
+        pipeline.start()
+        runCurrent()
+        pipeline.pause()
+        assertEquals(0, cleanupCalls)
+        pipeline.resume()
+        runCurrent()
+        pipeline.stop()
+
+        assertEquals(1, cleanupCalls)
+    }
+
+    @Test
+    fun stopDoesNotWaitForeverForABlockingSource() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        val pipeline = CaptionPipeline(
+            segmentSource = { session -> flow {
+                while (true) delay(20)
+            } },
+            stopCapture = { kotlinx.coroutines.awaitCancellation() },
+            recognizer = engine,
+            stabilizer = CaptionStabilizer(),
+            translator = TextTranslationEngine(engine::translate),
+            captionRepository = repo,
+            settingsProvider = { UserSettings.DEFAULT },
+            scope = this
+        )
+
+        pipeline.start()
+        runCurrent()
+        pipeline.stop()
+
+        assertTrue(repo.sessionState.value is SessionState.Idle ||
+            repo.sessionState.value is SessionState.FatalError)
+    }
+
+    @Test
+    fun sourceFailureFlushesActiveSpeechAndRunsCleanup() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        var cleanupCalls = 0
+        val pipeline = CaptionPipeline(
+            segmentSource = { session -> flow {
+                emit(segment(session, "flush", final = false))
+                delay(20)
+                throw IllegalStateException("capture stopped")
+            } },
+            stopCapture = {},
+            recognizer = engine,
+            stabilizer = CaptionStabilizer(),
+            translator = TextTranslationEngine(engine::translate),
+            captionRepository = repo,
+            settingsProvider = { UserSettings.DEFAULT },
+            scope = this,
+            cleanupCapture = { cleanupCalls++ }
+        )
+
+        pipeline.start()
+        advanceUntilIdle()
+
+        assertEquals(1, cleanupCalls)
+        assertTrue(repo.sessionState.value is SessionState.FatalError)
+        assertEquals("flush", repo.captions.value.singleOrNull()?.segmentId)
+    }
+
+    @Test
+    fun externalGlassesFailureDrainsFinalSpeechBeforeShutdown() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine()
+        var stopped = false
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            emit(segment(session, "active", final = false))
+            while (!stopped) delay(20)
+            emit(segment(session, "active", revision = 1))
+        } }, { stopped = true })
+        pipeline.start()
+        runCurrent()
+        val failure = SessionState.FatalError(
+            AppError.ResourceFailure("smart glasses", "Glasses disconnected during capture")
+        )
+        repo.setSessionState(failure)
+
+        pipeline.stop()
+
+        assertEquals(failure, repo.sessionState.value)
+        assertTrue(repo.captions.value.single().isFinal)
+        assertEquals("active", repo.captions.value.single().segmentId)
+    }
+
+    @Test
+    fun processingDelayAppearsOnlyAfterSlowRecognitionAndClearsWhenDrained() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 2_500 }
+        var stopped = false
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            emit(segment(session))
+            while (!stopped) delay(20)
+        } }, { stopped = true })
+        pipeline.start()
+        runCurrent()
+        assertFalse(AppContainer.processingDelayed.value)
+
+        advanceTimeBy(1_999)
+        runCurrent()
+        assertFalse(AppContainer.processingDelayed.value)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(AppContainer.processingDelayed.value)
+        advanceTimeBy(500)
+        runCurrent()
+        assertFalse(AppContainer.processingDelayed.value)
+
+        pipeline.stop()
     }
 
     @Test

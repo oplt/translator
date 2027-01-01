@@ -44,6 +44,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val NOISY_ENVIRONMENT = booleanPreferencesKey("noisy_environment")
         val PREFER_QUALITY_MODEL = booleanPreferencesKey("prefer_quality_model")
         val ASR_THREADS_OVERRIDE = intPreferencesKey("asr_threads_override")
+        val GLASSES_DISPLAY_MODE = stringPreferencesKey("glasses_display_mode")
+        val GLASSES_MAX_CHARACTERS = intPreferencesKey("glasses_max_characters")
+        val GLASSES_MAX_LINES = intPreferencesKey("glasses_max_lines")
     }
 
     override val settings: Flow<UserSettings> = context.settingsDataStore.data
@@ -64,6 +67,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.NOISY_ENVIRONMENT] = settings.noisyEnvironment
             prefs[Keys.PREFER_QUALITY_MODEL] = settings.preferQualityModel
             prefs[Keys.ASR_THREADS_OVERRIDE] = settings.asrThreadsOverride
+            prefs[Keys.GLASSES_DISPLAY_MODE] = settings.glassesDisplayMode
+            prefs[Keys.GLASSES_MAX_CHARACTERS] = settings.glassesMaxCharacters
+            prefs[Keys.GLASSES_MAX_LINES] = settings.glassesMaxLines
         }
     }
 
@@ -83,6 +89,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.NOISY_ENVIRONMENT] = updated.noisyEnvironment
             prefs[Keys.PREFER_QUALITY_MODEL] = updated.preferQualityModel
             prefs[Keys.ASR_THREADS_OVERRIDE] = updated.asrThreadsOverride
+            prefs[Keys.GLASSES_DISPLAY_MODE] = updated.glassesDisplayMode
+            prefs[Keys.GLASSES_MAX_CHARACTERS] = updated.glassesMaxCharacters
+            prefs[Keys.GLASSES_MAX_LINES] = updated.glassesMaxLines
         }
     }
 
@@ -95,6 +104,13 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val fontSize = (this[Keys.FONT_SIZE] ?: default.fontSizeSp).coerceIn(10, 32)
         val historyLimit = (this[Keys.HISTORY_LIMIT] ?: default.captionHistoryLimit).coerceIn(10, 500)
         val threadsOverride = (this[Keys.ASR_THREADS_OVERRIDE] ?: default.asrThreadsOverride).coerceIn(0, 4)
+        val glassesMaxCharacters =
+            (this[Keys.GLASSES_MAX_CHARACTERS] ?: default.glassesMaxCharacters).coerceIn(20, 320)
+        val glassesMaxLines =
+            (this[Keys.GLASSES_MAX_LINES] ?: default.glassesMaxLines).coerceIn(1, 8)
+        val glassesDisplayMode = this[Keys.GLASSES_DISPLAY_MODE]?.takeIf {
+            it in setOf("TRANSLATION_ONLY", "ORIGINAL_ONLY", "ORIGINAL_AND_TRANSLATION")
+        } ?: default.glassesDisplayMode
         val recent = this[Keys.RECENT_SOURCE_LANGS]
             ?.split(",")
             ?.map { it.trim() }
@@ -114,7 +130,10 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             recentSourceLanguages = recent,
             noisyEnvironment = this[Keys.NOISY_ENVIRONMENT] ?: default.noisyEnvironment,
             preferQualityModel = this[Keys.PREFER_QUALITY_MODEL] ?: default.preferQualityModel,
-            asrThreadsOverride = threadsOverride
+            asrThreadsOverride = threadsOverride,
+            glassesDisplayMode = glassesDisplayMode,
+            glassesMaxCharacters = glassesMaxCharacters,
+            glassesMaxLines = glassesMaxLines
         )
     }
 }

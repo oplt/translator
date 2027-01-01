@@ -9,12 +9,13 @@ openhands
 agent
 freebuff
 vibe --auto-approve
+copilot --allow-all-tools
 
 codegraph init
 
 app/build/outputs/apk/debug/app-debug.apk
 
- ./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug
 
 
 

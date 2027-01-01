@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.CancellationException
 
 /** Runs Silero on exact 512-sample windows; endpointing owns bounded partial snapshots. */
 class VoiceActivityDetector(
@@ -40,12 +41,32 @@ class VoiceActivityDetector(
         var filled = 0
         var windowStart = 0L
         var sourceFailure: Exception? = null
+        var previousFrameTimestampMs = -1L
         try {
             frames.catch { error ->
                 if (error !is Exception) throw error
                 sourceFailure = error
             }.collect { frame ->
                 require(frame.sampleRateHz == AppConfig.SAMPLE_RATE_HZ)
+                if (previousFrameTimestampMs >= 0L &&
+                    AudioFrameNormalizer.isMissingFrame(previousFrameTimestampMs, frame.timestampMs)
+                ) {
+                    val gapFailure = IllegalStateException(
+                        "Audio frame gap: timestamp jumped from $previousFrameTimestampMs ms to ${frame.timestampMs} ms"
+                    )
+                    if (filled > 0) {
+                        for (i in 0 until 512) {
+                            floatWindow[i] = if (i < filled) window[i] / 32768f else 0f
+                        }
+                        val probability = vad.compute(floatWindow)
+                        segmenter.accept(window.copyOf(filled), probability >= profile.threshold, windowStart, ::now)
+                            .forEach { emit(it) }
+                        filled = 0
+                    }
+                    segmenter.flush(::now)?.let { emit(it) }
+                    throw gapFailure
+                }
+                previousFrameTimestampMs = frame.timestampMs
                 var offset = 0
                 while (offset < frame.samples.size) {
                     val count = minOf(window.size - filled, frame.samples.size - offset)
@@ -76,6 +97,17 @@ class VoiceActivityDetector(
             }
             segmenter.flush(::now)?.let { emit(it) }
             sourceFailure?.let { throw it }
+        } catch (cancellation: CancellationException) {
+            if (filled > 0) {
+                for (i in 0 until 512) {
+                    floatWindow[i] = if (i < filled) window[i] / 32768f else 0f
+                }
+                val probability = vad.compute(floatWindow)
+                segmenter.accept(window.copyOf(filled), probability >= profile.threshold, windowStart, ::now)
+                    .forEach { emit(it) }
+            }
+            segmenter.flush(::now)?.let { emit(it) }
+            throw cancellation
         } finally {
             vad.release()
         }

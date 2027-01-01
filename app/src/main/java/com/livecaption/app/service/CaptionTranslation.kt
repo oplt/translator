@@ -22,7 +22,12 @@ internal class CaptionTranslation(
     private val metrics: SessionMetrics?,
     private val scope: CoroutineScope
 ) {
-    private data class Work(val caption: Caption, val publishedNanos: Long, val segment: SpeechSegment?)
+    private data class Work(
+        val caption: Caption,
+        val publishedNanos: Long,
+        val endpointNanos: Long,
+        val segment: SpeechSegment?
+    )
 
     private val queue = CoalescingQueue<Work>(
         AppConfig.TRANSLATION_QUEUE_CAPACITY, metrics, "translation",
@@ -40,7 +45,8 @@ internal class CaptionTranslation(
     private var lastTranslation: Pair<String, String>? = null
 
     suspend fun submit(caption: Caption, published: Long, translatePartials: Boolean, segment: SpeechSegment? = null) {
-        val work = Work(caption, published, segment.takeIf { engine.requiresAudio })
+        val work = Work(caption, published, segment?.endpointNanos ?: 0L,
+            segment.takeIf { engine.requiresAudio })
         val accepted = synchronized(lock) {
             invalidatePartial(cancelInFlight = caption.isFinal)
             when {
@@ -136,6 +142,7 @@ internal class CaptionTranslation(
                 update(work, translated, status)
                 if (caption.isFinal && status == TranslationStatus.COMPLETED) {
                     metrics?.elapsed("final_caption_to_translation_ms", work.publishedNanos)
+                    metrics?.elapsed("endpoint_to_translation_ms", work.endpointNanos)
                 } else if (caption.isFinal) metrics?.count("translation_final_empty")
             } else if (!caption.isFinal) metrics?.count("translation_partial_stale")
         } catch (e: CancellationException) {

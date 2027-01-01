@@ -14,18 +14,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.livecaption.app.metrics.SessionMetrics
 import java.util.UUID
+import com.livecaption.app.di.AppContainer
+import com.livecaption.app.domain.glasses.GlassesInputSource
 
 /** One capture collector, one inference worker, one translation worker per session. */
 class CaptionPipeline(
     private val segmentSource: (String) -> Flow<SpeechSegment>,
-    private val stopCapture: () -> Unit,
+    private val stopCapture: suspend () -> Unit,
     private val recognizer: SpeechRecognizer,
     private val stabilizer: CaptionStabilizer,
     private val translator: TextTranslationEngine,
     private val captionRepository: CaptionRepository,
     private val settingsProvider: suspend () -> UserSettings,
     private val scope: CoroutineScope,
-    private val resetCapture: () -> Unit = {},
+    private val resetCapture: suspend () -> Unit = {},
+    private val cleanupCapture: suspend () -> Unit = {},
+    private val glassesPolicy: GlassesDisplayPolicy = GlassesDisplayPolicy(),
     private val metrics: SessionMetrics? = null,
     private val modelVerificationMs: Long? = null,
     private val partialPacer: PartialDecodePacer = PartialDecodePacer(),
@@ -33,16 +37,42 @@ class CaptionPipeline(
 ) {
     private val lifecycleMutex = Mutex()
     private var pipelineJob: Job? = null
+    private var cleanupOnFinalize = true
+    private var glassesPresenter: GlassesCaptionPresenter? = null
+    @Volatile private var latestRecognitionMs = 0L
+    @Volatile private var latestQueueAgeMs = 0L
 
     suspend fun start() = lifecycleMutex.withLock {
         if (pipelineJob?.isActive == true) return@withLock
+        cleanupOnFinalize = true
+        latestQueueAgeMs = 0L
+        latestRecognitionMs = 0L
+        AppContainer.setProcessingDelayed(false)
         captionRepository.setSessionState(SessionState.Preparing)
         pipelineJob = scope.launch { runSession() }
     }
 
     private suspend fun runSession() {
         val sessionId = UUID.randomUUID().toString()
+        val glassesDisplay = AppContainer.glassesDisplay
+        if (glassesDisplay != null) {
+            glassesPresenter = GlassesCaptionPresenter(
+                captionRepository,
+                glassesDisplay,
+                scope,
+                glassesPolicy,
+                metrics,
+                onDisplayFailure = AppContainer.glassesLifecycle::reportDisplayFailure,
+                onDisplayRecovered = AppContainer.glassesLifecycle::reportDisplayRecovered
+            )
+            glassesPresenter?.beginSession(sessionId)
+            glassesPresenter?.start()
+        }
         metrics?.start()
+        metrics?.count(
+            if (AppContainer.glassesLifecycle.state.value.inputSource == GlassesInputSource.GLASSES)
+                "session_glasses_input" else "session_phone_input"
+        )
         val started = metrics?.now() ?: 0L
         modelVerificationMs?.let { metrics?.sample("model_verification_ms", it) }
         val recognition = CoalescingQueue<SpeechSegment>(
@@ -51,7 +81,14 @@ class CaptionPipeline(
             prioritizeFinals = true,
             maxBytes = AppConfig.RECOGNITION_QUEUE_MAX_BYTES,
             bytesOf = { it.samples.size * AppConfig.BYTES_PER_SAMPLE },
-            onDequeued = partialPacer::dequeued
+            onDequeued = { ageNanos ->
+                partialPacer.dequeued(ageNanos)
+                latestQueueAgeMs = ageNanos / 1_000_000L
+                metrics?.sample("recognition_queue_age_ms", latestQueueAgeMs)
+                AppContainer.setProcessingDelayed(
+                    ProcessingDelayState.isDelayed(latestQueueAgeMs, 0)
+                )
+            }
         ) { it.segmentId }
         var overloaded = false
         var rejectedFinal = false
@@ -91,7 +128,7 @@ class CaptionPipeline(
                                     overloaded = true
                                     metrics?.count("recognition_overload_stops")
                                     captionRepository.setSessionState(SessionState.Stopping)
-                                    stopCapture()
+                                    requestStopCapture()
                                 }
                             }
                         }
@@ -99,7 +136,7 @@ class CaptionPipeline(
                         throw e
                     } catch (e: Exception) {
                         captureFailure = e
-                        stopCapture()
+                        requestStopCapture()
                     } finally { recognition.close() }
                 }
                 launch {
@@ -107,10 +144,13 @@ class CaptionPipeline(
                     try {
                         recognition.items.collect { segment ->
                             if (obsoletePartial(segment, recognition)) return@collect
-                            val result = recognize(segment)
+                            val result = recognize(segment, recognition::hasPendingItems)
                             // Publish completed work even when a newer snapshot is waiting.
                             if (segment.isFinal) metrics?.count("final_segments_decoded")
-                            val caption = stabilizer.stabilize(result, settings.targetLanguage)
+                            val caption = stabilizer.stabilize(result, settings.targetLanguage)?.copy(
+                                speechStartedNanos = segment.speechStartedNanos,
+                                endpointNanos = segment.endpointNanos
+                            )
                             if (!segment.isFinal && caption != null) onRecognizedText(segment.segmentId, result.text)
                             if (caption == null) {
                                 if (segment.isFinal) captionRepository.discardPartial(
@@ -152,6 +192,24 @@ class CaptionPipeline(
             captionRepository.setSessionState(SessionState.FatalError(error))
         } finally {
             withContext(NonCancellable) {
+                AppContainer.setProcessingDelayed(false)
+                glassesPresenter?.stop()
+                glassesPresenter = null
+                if (cleanupOnFinalize) {
+                    val cleanupTimedOut = withTimeoutOrNull(AppConfig.AUDIO_SOURCE_CLEANUP_TIMEOUT_MS) {
+                        try { cleanupCapture() } catch (e: Exception) {
+                            captionRepository.setSessionState(SessionState.FatalError(
+                                AppError.ResourceFailure("audio source cleanup", e.message ?: "Cannot release audio source")
+                            ))
+                        }
+                        true
+                    } == null
+                    if (cleanupTimedOut) {
+                        captionRepository.setSessionState(SessionState.FatalError(
+                            AppError.ResourceFailure("audio source cleanup", "Timed out while releasing audio capture")
+                        ))
+                    }
+                }
                 try { recognizer.release() } catch (e: Exception) {
                     captionRepository.setSessionState(SessionState.FatalError(
                         AppError.ResourceFailure("speech model cleanup", e.message ?: "Cannot release speech model")
@@ -178,19 +236,53 @@ class CaptionPipeline(
         }
     }
 
+    private suspend fun requestStopCapture() {
+        val timedOut = withTimeoutOrNull(AppConfig.AUDIO_SOURCE_CLEANUP_TIMEOUT_MS) {
+            stopCapture()
+            true
+        } == null
+        if (timedOut) {
+            captionRepository.setSessionState(SessionState.FatalError(
+                AppError.ResourceFailure("audio source stop", "Timed out while stopping audio capture")
+            ))
+        }
+    }
+
     private fun obsoletePartial(segment: SpeechSegment, queue: CoalescingQueue<SpeechSegment>): Boolean {
         if (segment.isFinal || !queue.hasPending(segment.segmentId)) return false
         metrics?.count("recognition_partial_stale")
         return true
     }
 
-    private suspend fun recognize(segment: SpeechSegment): RecognitionResult {
+    private suspend fun recognize(
+        segment: SpeechSegment,
+        hasPendingItems: () -> Boolean
+    ): RecognitionResult = coroutineScope {
         val requestStart = metrics?.now() ?: 0L
         val started = System.nanoTime()
+        latestRecognitionMs = 0L
         partialPacer.begin()
-        return try {
-            recognizer.recognize(segment).also { metrics?.elapsed("recognition_request_ms", requestStart) }
+        AppContainer.setProcessingDelayed(
+            ProcessingDelayState.isDelayed(latestQueueAgeMs, 0)
+        )
+        val delayWatchdog = launch {
+            delay(ProcessingDelayState.RECOGNITION_DELAY_THRESHOLD_MS.toLong())
+            AppContainer.setProcessingDelayed(true)
+        }
+        try {
+            recognizer.recognize(segment).also {
+                metrics?.elapsed("recognition_request_ms", requestStart)
+                latestRecognitionMs = (System.nanoTime() - started) / 1_000_000L
+                metrics?.count(
+                    "processing_delayed",
+                    if (ProcessingDelayState.isDelayed(latestQueueAgeMs, latestRecognitionMs)) 1 else 0
+                )
+            }
         } finally {
+            delayWatchdog.cancel()
+            AppContainer.setProcessingDelayed(
+                hasPendingItems() && ProcessingDelayState.isDelayed(latestQueueAgeMs, latestRecognitionMs)
+            )
             partialPacer.end(System.nanoTime() - started)
             partialPacer.intervalForSnapshot()?.let { metrics?.sample("recognition_partial_interval_ms", it.toLong()) }
         }
@@ -200,11 +292,15 @@ class CaptionPipeline(
     suspend fun resume() = start()
     suspend fun stop() = finish(SessionState.Idle)
 
+    fun processingDelayed(): Boolean =
+        ProcessingDelayState.isDelayed(latestQueueAgeMs, latestRecognitionMs)
+
     private suspend fun finish(state: SessionState) = lifecycleMutex.withLock {
+        cleanupOnFinalize = state != SessionState.Paused
         val previousState = captionRepository.sessionState.value
         val preparing = previousState == SessionState.Preparing
         if (previousState !is SessionState.FatalError) captionRepository.setSessionState(SessionState.Stopping)
-        stopCapture()
+        requestStopCapture()
         val job = pipelineJob
         // Finish endpointing and queued finals on ordinary Stop/Pause, with a bounded drain.
         if (preparing) job?.cancelAndJoin()

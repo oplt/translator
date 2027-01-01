@@ -81,6 +81,24 @@ fun SettingsScreen(
 
             // 1. Captions
             SettingsSection("Captions", Icons.Filled.ClosedCaption) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "TRANSLATION_ONLY" to "Translation",
+                        "ORIGINAL_ONLY" to "Original",
+                        "ORIGINAL_AND_TRANSLATION" to "Both"
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = settings.glassesDisplayMode == value,
+                            enabled = !sessionActive,
+                            onClick = { onUpdate { it.copy(glassesDisplayMode = value) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 SettingSwitch(
                     label = "Show original text",
                     subtitle = "Display recognized speech above the English translation",
@@ -119,6 +137,36 @@ fun SettingsScreen(
                     },
                     onIncrease = {
                         onUpdate { it.copy(captionHistoryLimit = (it.captionHistoryLimit + 10).coerceAtMost(500)) }
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                StepperRow(
+                    label = "Lens characters",
+                    valueText = "${settings.glassesMaxCharacters}",
+                    decreaseLabel = "−",
+                    increaseLabel = "+",
+                    canDecrease = settings.glassesMaxCharacters > 20,
+                    canIncrease = settings.glassesMaxCharacters < 320,
+                    onDecrease = {
+                        onUpdate { it.copy(glassesMaxCharacters = (it.glassesMaxCharacters - 20).coerceAtLeast(20)) }
+                    },
+                    onIncrease = {
+                        onUpdate { it.copy(glassesMaxCharacters = (it.glassesMaxCharacters + 20).coerceAtMost(320)) }
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                StepperRow(
+                    label = "Lens lines",
+                    valueText = "${settings.glassesMaxLines}",
+                    decreaseLabel = "−",
+                    increaseLabel = "+",
+                    canDecrease = settings.glassesMaxLines > 1,
+                    canIncrease = settings.glassesMaxLines < 8,
+                    onDecrease = {
+                        onUpdate { it.copy(glassesMaxLines = (it.glassesMaxLines - 1).coerceAtLeast(1)) }
+                    },
+                    onIncrease = {
+                        onUpdate { it.copy(glassesMaxLines = (it.glassesMaxLines + 1).coerceAtMost(8)) }
                     }
                 )
             }

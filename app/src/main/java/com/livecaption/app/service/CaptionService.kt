@@ -11,9 +11,11 @@ import androidx.core.content.ContextCompat
 import com.livecaption.app.core.AppError
 import com.livecaption.app.di.AppContainer
 import com.livecaption.app.domain.model.SessionState
+import com.livecaption.app.service.ProcessingDelayState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -63,8 +65,20 @@ class CaptionService : Service() {
             }
         }
         serviceScope.launch {
-            AppContainer.captionRepository.sessionState.collectLatest {
-                if (it is SessionState.FatalError && pipeline != null) stopSelf()
+            AppContainer.captionRepository.sessionState.collect { state ->
+                if (state is SessionState.FatalError && pipeline != null) {
+                    // Finish queued speech and translations before cancelling the service scope.
+                    try {
+                        pipeline?.stop()
+                    } finally {
+                        stopSelf()
+                    }
+                }
+            }
+        }
+        serviceScope.launch {
+            AppContainer.processingDelayed.collectLatest {
+                if (foreground) updateNotification()
             }
         }
     }
@@ -79,8 +93,12 @@ class CaptionService : Service() {
             }
             try {
                 ServiceCompat.startForeground(this, NotificationHelper.NOTIFICATION_ID,
-                    notificationHelper.buildNotification(paused),
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                    notificationHelper.buildNotification(
+                        paused,
+                        AppContainer.glassesLifecycle.state.value.inputSource,
+                        AppContainer.processingDelayed.value
+                    ),
+                    foregroundServiceType())
                 foreground = true
             } catch (e: Exception) {
                 AppContainer.captionRepository.setSessionState(SessionState.FatalError(
@@ -96,16 +114,46 @@ class CaptionService : Service() {
 
     private suspend fun startSession() {
         if (pipeline != null) return
+        if (!AppContainer.glassesLifecycle.canStartCapture()) {
+            AppContainer.captionRepository.setSessionState(
+                SessionState.FatalError(
+                    AppError.ResourceFailure(
+                        "smart glasses",
+                        "Connect glasses and verify microphone availability before starting capture"
+                    )
+                )
+            )
+            stopSelf()
+            return
+        }
         // Finish creation even if destruction arrives, so onDestroy can release the acquired guard.
         withContext(NonCancellable) {
             pipeline = AppContainer.createPipeline(serviceScope)
         }
+        if (!AppContainer.glassesLifecycle.canStartCapture() ||
+            AppContainer.captionRepository.sessionState.value is SessionState.FatalError
+        ) {
+            stopSelf()
+            return
+        }
         pipeline?.start()
+    }
+
+    private fun foregroundServiceType(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     }
 
     private fun updateNotification() {
         if (foreground) getSystemService(android.app.NotificationManager::class.java)
-            .notify(NotificationHelper.NOTIFICATION_ID, notificationHelper.buildNotification(paused))
+            .notify(
+                NotificationHelper.NOTIFICATION_ID,
+                notificationHelper.buildNotification(
+                    paused,
+                    AppContainer.glassesLifecycle.state.value.inputSource,
+                    AppContainer.processingDelayed.value
+                )
+            )
     }
 
     private fun hasRecordPermission() = ContextCompat.checkSelfPermission(this,
