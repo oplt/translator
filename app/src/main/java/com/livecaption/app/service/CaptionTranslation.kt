@@ -3,6 +3,7 @@ package com.livecaption.app.service
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.domain.engine.TextTranslationEngine
 import com.livecaption.app.domain.model.Caption
+import com.livecaption.app.domain.model.SpeechSegment
 import com.livecaption.app.domain.model.TranslationStatus
 import com.livecaption.app.domain.repository.CaptionRepository
 import com.livecaption.app.metrics.SessionMetrics
@@ -21,14 +22,16 @@ internal class CaptionTranslation(
     private val metrics: SessionMetrics?,
     private val scope: CoroutineScope
 ) {
-    private data class Work(val caption: Caption, val publishedNanos: Long)
+    private data class Work(val caption: Caption, val publishedNanos: Long, val segment: SpeechSegment?)
 
     private val queue = CoalescingQueue<Work>(
         AppConfig.TRANSLATION_QUEUE_CAPACITY, metrics, "translation",
         isPartial = { !it.caption.isFinal },
         prioritizeFinals = true,
         maxBytes = AppConfig.TRANSLATION_QUEUE_MAX_BYTES,
-        bytesOf = { it.caption.originalText.length * Char.SIZE_BYTES }
+        bytesOf = {
+            it.caption.originalText.length * Char.SIZE_BYTES + (it.segment?.samples?.size ?: 0) * AppConfig.BYTES_PER_SAMPLE
+        }
     ) { it.caption.segmentId }
     private val lock = Any()
     private var debounce: Job? = null
@@ -36,8 +39,8 @@ internal class CaptionTranslation(
     @Volatile private var latestPartial: Work? = null
     private var lastTranslation: Pair<String, String>? = null
 
-    suspend fun submit(caption: Caption, published: Long, translatePartials: Boolean) {
-        val work = Work(caption, published)
+    suspend fun submit(caption: Caption, published: Long, translatePartials: Boolean, segment: SpeechSegment? = null) {
+        val work = Work(caption, published, segment.takeIf { engine.requiresAudio })
         val accepted = synchronized(lock) {
             invalidatePartial(cancelInFlight = caption.isFinal)
             when {
@@ -122,9 +125,11 @@ internal class CaptionTranslation(
         try {
             val start = metrics?.now() ?: 0L
             val caption = work.caption
-            val cached = lastTranslation?.takeIf { it.first == caption.originalText }
-            val translated = cached?.second ?: engine.translate(caption.originalText)
-            if (translated.isNotBlank()) lastTranslation = caption.originalText to translated
+            val cached = lastTranslation?.takeIf { !engine.requiresAudio && it.first == caption.originalText }
+            val translated = if (engine.requiresAudio) {
+                engine.translate(caption.originalText, requireNotNull(work.segment) { "Missing phrase audio" })
+            } else cached?.second ?: engine.translate(caption.originalText)
+            if (!engine.requiresAudio && translated.isNotBlank()) lastTranslation = caption.originalText to translated
             metrics?.elapsed("translation_request_ms", start)
             if (isCurrent(work)) {
                 val status = if (translated.isBlank()) TranslationStatus.FAILED else TranslationStatus.COMPLETED

@@ -1,6 +1,7 @@
 package com.livecaption.app.data.models
 
 import android.content.Context
+import android.app.ActivityManager
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.model.Language
@@ -29,16 +30,21 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
     private val modelsRoot get() = File(context.filesDir, AppConfig.MODELS_DIR_NAME)
     private val _changes = MutableStateFlow(0)
     val changes = _changes.asStateFlow()
+    val isLowRamDevice: Boolean get() = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
 
     data class ModelSpec(
         val id: String, val type: String, val displayName: String, val license: String,
         val archiveUrl: String?, val archiveSha256: String?, val archiveSizeBytes: Long?,
         val files: List<FileSpec>,
         val required: Boolean = true,
-        val tier: String = "standard"
+        val tier: String = "standard",
+        val requiresHighMemory: Boolean = false
     ) {
-        fun isNeededFor(source: Language): Boolean =
-            required || id == "bergamot-${source.bcp47Tag}-en"
+        fun isNeededFor(source: Language): Boolean {
+            require(source.supportsAsr) { "Unsupported caption source language" }
+            return required && (type == "vad" || type == "asr" ||
+                (type == "translation" && id == "bergamot-${source.bcp47Tag}-en"))
+        }
     }
     data class FileSpec(val name: String, val sha256: String, val url: String? = null, val sizeBytes: Long? = null)
     sealed interface DownloadProgress {
@@ -71,7 +77,8 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
                     FileSpec(safeName(f.getString("name")), hash, url, size)
                 },
                 required = model.optBoolean("required", true),
-                tier = model.optString("tier", "standard")
+                tier = model.optString("tier", "standard"),
+                requiresHighMemory = model.optBoolean("requiresHighMemory")
             )
         }.also { require(it.map { m -> m.id }.distinct().size == it.size) }
     }
@@ -107,21 +114,33 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
     fun hasQualityAsrModel(): Boolean =
         loadManifest().any { it.type == "asr" && it.tier == "quality" }
 
-    fun resolveAsrModel(preferQuality: Boolean): ModelSpec {
-        val asrModels = loadManifest().filter { it.type == "asr" }
+    fun resolveAsrModel(preferQuality: Boolean, isLowRam: Boolean = false): ModelSpec {
+        val asrModels = loadManifest().filter { it.type == "asr" && (!isLowRam || !it.requiresHighMemory) }
         if (preferQuality) {
+            // The manifest lists quality models in preference order.
             asrModels.firstOrNull { it.tier == "quality" && isInstalled(it.id) }?.let { return it }
         }
         return asrModels.firstOrNull { it.tier == "standard" && isInstalled(it.id) }
-            ?: asrModels.first { isInstalled(it.id) }
+            ?: asrModels.last { isInstalled(it.id) }
     }
 
     fun modelsNeededFor(source: Language): List<ModelSpec> =
-        loadManifest().filter { it.isNeededFor(source) }
+        loadManifest().filter { it.type == "asr" || it.isNeededFor(source) }
+
+    fun areModelsInstalled(source: Language): Boolean {
+        val models = modelsNeededFor(source)
+        val installed = models.filter { isInstalled(it.id) }.map { it.id }.toSet()
+        return (source == Language.ENGLISH || models.any { it.type == "translation" }) &&
+            ModelRequirements.isSatisfied(models, installed, isLowRamDevice)
+    }
 
     suspend fun <T> withInstalledModels(source: Language, block: (List<ModelSpec>) -> T): T = mutex.withLock {
         val needed = modelsNeededFor(source)
-        check(needed.all { isInstalled(it.id) }) {
+        check(source == Language.ENGLISH || needed.any { it.type == "translation" }) {
+            "No offline translation model for ${source.displayName}"
+        }
+        val installed = needed.filter { isInstalled(it.id) }.map { it.id }.toSet()
+        check(ModelRequirements.isSatisfied(needed, installed, isLowRamDevice)) {
             "Download or repair the offline models for ${source.displayName} first"
         }
         block(needed)
@@ -290,7 +309,7 @@ class ModelManager(context: Context, private val sessionActive: () -> Boolean = 
     }
 
     private companion object {
-        const val MAX_FILE_BYTES = 256_000_000L
+        const val MAX_FILE_BYTES = 300_000_000L
         const val VERIFIED_RECORD_FILE = ".verified.json"
     }
 }

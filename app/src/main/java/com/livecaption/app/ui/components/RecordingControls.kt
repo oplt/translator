@@ -1,6 +1,7 @@
 package com.livecaption.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,17 +12,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -66,44 +68,55 @@ fun RecordingControls(
 
         when (state) {
             SessionState.Listening -> {
-                Button(
+                FilledIconButton(
                     onClick = onPause,
-                    modifier = buttonModifier
-                        .weight(1f)
+                    modifier = Modifier
+                        .size(52.dp)
                         .semantics { contentDescription = "Pause recording" }
                 ) {
-                    Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Pause")
+                    Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(24.dp))
                 }
-                OutlinedButton(
+                OutlinedIconButton(
                     onClick = onStop,
-                    modifier = buttonModifier.semantics { contentDescription = "Stop recording" }
+                    modifier = Modifier
+                        .size(52.dp)
+                        .semantics { contentDescription = "Stop recording" }
                 ) {
-                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Stop")
+                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(24.dp))
                 }
             }
 
             SessionState.Paused -> {
-                Button(
-                    onClick = onResume,
-                    modifier = buttonModifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Resume recording" }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Resume")
-                }
-                OutlinedButton(
-                    onClick = onStop,
-                    modifier = buttonModifier.semantics { contentDescription = "Stop recording" }
-                ) {
-                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Stop")
+                    IconButton(
+                        onClick = onRequestClear,
+                        enabled = hasCaptions,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .semantics { contentDescription = "Clear captions and translation" }
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                    FilledIconButton(
+                        onClick = onResume,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .semantics { contentDescription = "Resume recording" }
+                    ) {
+                        Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                    OutlinedIconButton(
+                        onClick = onStop,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .semantics { contentDescription = "Stop recording" }
+                    ) {
+                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
                 }
             }
 
@@ -120,13 +133,13 @@ fun RecordingControls(
                     Spacer(Modifier.width(10.dp))
                     Text("Loading speech model…")
                 }
-                OutlinedButton(
+                OutlinedIconButton(
                     onClick = onStop,
-                    modifier = buttonModifier.semantics { contentDescription = "Stop recording" }
+                    modifier = Modifier
+                        .size(52.dp)
+                        .semantics { contentDescription = "Stop recording" }
                 ) {
-                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Stop")
+                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(24.dp))
                 }
             }
 
@@ -193,23 +206,26 @@ fun RecordingControls(
             }
 
             SessionState.Idle -> {
-                if (hasCaptions) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     IconButton(
                         onClick = onRequestClear,
-                        modifier = buttonModifier.semantics { contentDescription = "Clear captions and translation" }
+                        enabled = hasCaptions,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(52.dp)
+                            .semantics { contentDescription = "Clear captions and translation" }
                     ) {
                         Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(24.dp))
                     }
-                }
-                Button(
-                    onClick = onStart,
-                    modifier = buttonModifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Start recording" }
-                ) {
-                    Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Start listening")
+                    FilledIconButton(
+                        onClick = onStart,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(52.dp)
+                            .semantics { contentDescription = "Start recording" }
+                    ) {
+                        Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
                 }
             }
         }

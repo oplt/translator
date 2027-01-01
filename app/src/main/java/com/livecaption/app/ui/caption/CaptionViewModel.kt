@@ -19,7 +19,7 @@ class CaptionViewModel : ViewModel() {
     private val ready = combine(settings.settings.map { it.sourceLanguage }.distinctUntilChanged(),
         AppContainer.modelManager.changes) { source, _ ->
         withContext(Dispatchers.IO) {
-            try { AppContainer.modelManager.modelsNeededFor(source).all { AppContainer.modelManager.isInstalled(it.id) } }
+            try { AppContainer.modelManager.areModelsInstalled(source) }
             catch (_: IOException) { false }
         }
     }

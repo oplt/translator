@@ -9,6 +9,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechSegmenterTest {
+    @Test fun dutchPartialPunctuationDoesNotEndSpeechDuringAShortPause() {
+        val boundary = com.livecaption.app.data.audio.SentenceBoundary()
+        val profile = SegmentationProfile.forCondition(Language.DUTCH)
+        val segmenter = SpeechSegmenter("s", profile, { 300 }, boundary::endsSentence)
+        val partials = (0 until 10).flatMap { segmenter.accept(ShortArray(512) { 42 }, true) }
+        val id = partials.first().segmentId
+        boundary.update(id, "De trein vertrekt.")
+        val silence = (0 until 8).flatMap { segmenter.accept(ShortArray(512), false) }
+        assertTrue(silence.isEmpty())
+        repeat(5) { segmenter.accept(ShortArray(512) { 43 }, true) }
+        val final = (0 until 20).flatMap { segmenter.accept(ShortArray(512), false) }.single()
+        assertEquals(id, final.segmentId)
+        assertTrue(final.samples.contains(43.toShort()))
+    }
+
+    @Test fun dutchUnpunctuatedPhraseWaitsForLongerPause() {
+        val boundary = com.livecaption.app.data.audio.SentenceBoundary()
+        val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH), { 300 }, boundary::endsSentence)
+        val partials = (0 until 10).flatMap { segmenter.accept(ShortArray(512) { 42 }, true) }
+        boundary.update(partials.first().segmentId, "De trein vertrekt en")
+        assertTrue((0 until 10).flatMap { segmenter.accept(ShortArray(512), false) }.isEmpty())
+        assertEquals(1, (0 until 12).flatMap { segmenter.accept(ShortArray(512), false) }.count { it.isFinal })
+    }
     @Test
     fun forcedCutOverlapDoesNotTriggerDecodeBeforeEnoughNewAudio() {
         val segmenter = SpeechSegmenter("s", SegmentationProfile(
@@ -26,7 +49,7 @@ class SpeechSegmenterTest {
 
     @Test
     fun continuousLiveSpeechProducesFinalsWithoutWaitingForSilence() {
-        val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH)) { null }
+        val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH), partialIntervalMs = { null })
         val finals = (0 until 320).flatMap {
             segmenter.accept(ShortArray(512) { 100 }, true)
         }.filter { it.isFinal }
@@ -37,10 +60,10 @@ class SpeechSegmenterTest {
     }
 
     @Test
-    fun shortDutchPhraseFinalizesWithin320MsOfSilence() {
+    fun shortDutchPhraseWithoutPunctuationWaitsForLongerPause() {
         val segmenter = SpeechSegmenter("s", SegmentationProfile.forCondition(Language.DUTCH))
         repeat(6) { segmenter.accept(ShortArray(512) { 100 }, true) }
-        val results = (0 until 10).flatMap { segmenter.accept(ShortArray(512), false) }
+        val results = (0 until 20).flatMap { segmenter.accept(ShortArray(512), false) }
         assertEquals(1, results.count { it.isFinal })
         assertNull(segmenter.flush())
     }
@@ -123,9 +146,24 @@ class SpeechSegmenterTest {
         val frame = ShortArray(512) { 42 }
         var cut = false
         while (!cut) cut = segmenter.accept(frame, true).any { it.forcedCut }
-        segmenter.accept(ShortArray(512), false)
+        repeat(10) { segmenter.accept(ShortArray(512), false) }
         segmenter.accept(frame, true)
         assertNull(segmenter.flush())
+    }
+
+    @Test
+    fun forcedCutDuringShortPauseRetainsBoundaryContextAndBriefSpeechTail() {
+        val profile = SegmentationProfile.forCondition(Language.DUTCH)
+        val segmenter = SpeechSegmenter("s", profile, partialIntervalMs = { null })
+        val voiced = ShortArray(512) { 42 }
+        repeat(155) { assertTrue(segmenter.accept(voiced, true).isEmpty()) }
+        val first = segmenter.accept(ShortArray(512), false).single()
+        assertTrue(first.forcedCut)
+        repeat(2) { assertTrue(segmenter.accept(ShortArray(512), false).isEmpty()) }
+        segmenter.accept(voiced, true)
+        val next = requireNotNull(segmenter.flush())
+        assertEquals(first.endTimestampMs - 320L, next.startTimestampMs)
+        assertEquals(320L + 3 * 32L, next.durationMs)
     }
 
     @Test
@@ -172,5 +210,6 @@ class SpeechSegmenterTest {
         assertTrue(noisy.minSpeechMs > quiet.minSpeechMs)
         assertEquals(AppConfig.VAD_FORCED_CUT_OVERLAP_MS, quiet.forcedCutOverlapMs)
         assertEquals(AppConfig.VAD_FORCED_CUT_OVERLAP_MS, noisy.forcedCutOverlapMs)
+        assertEquals(640, noisy.minSilenceMs)
     }
 }

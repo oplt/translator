@@ -1,6 +1,10 @@
 package com.livecaption.app
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.livecaption.app.ui.components.CaptionList
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontStyle
@@ -11,12 +15,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.model.Caption
 import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
 import com.livecaption.app.domain.model.TranslationStatus
+import com.livecaption.app.domain.model.UserSettings
 import com.livecaption.app.ui.caption.CaptionScreen
 import com.livecaption.app.ui.caption.CaptionUiState
 import com.livecaption.app.ui.components.CaptionItem
@@ -34,6 +40,29 @@ class CaptionScreenTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun growingCaptionKeepsItsNewestWordsVisible() {
+        val caption = mutableStateOf(sampleCaption(original = "first", translated = null, isFinal = false))
+        composeRule.setContent {
+            Theme { CaptionList(listOf(caption.value), 20, true, Modifier.height(200.dp)) }
+        }
+        composeRule.runOnIdle {
+            caption.value = caption.value.copy(
+                revision = 2,
+                originalText = (1..60).joinToString("\n") { "line $it" }
+            )
+        }
+        composeRule.waitForIdle()
+        val node = composeRule.onNodeWithText(caption.value.originalText).fetchSemanticsNode()
+        // The text's last line must be within the 200dp caption viewport.
+        val layouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(caption.value.originalText)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val lastLineBottom = node.positionInRoot.y + layouts.single().getLineBottom(59)
+        assertTrue("Newest words are below the viewport: $lastLineBottom",
+            lastLineBottom <= composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
+    }
 
     private fun sampleCaption(
         segmentId: String = "seg1",
@@ -296,6 +325,39 @@ class CaptionScreenTest {
         composeRule.onNodeWithText("Clear captions?").assertIsDisplayed()
         composeRule.onNodeWithText("Clear").performClick()
         assertTrue(cleared)
+    }
+
+    @Test
+    fun fontSizeIndicatorUpdatesWhenSizeControlsAreClicked() {
+        val state = mutableStateOf(
+            CaptionUiState(
+                sessionState = SessionState.Idle,
+                modelsReady = true,
+                settings = UserSettings.DEFAULT.copy(fontSizeSp = 20)
+            )
+        )
+        composeRule.setContent {
+            Theme {
+                CaptionScreen(
+                    state = state.value,
+                    onStart = {}, onPause = {}, onResume = {}, onStop = {},
+                    onClear = {}, onOpenSettings = {}, onOpenModels = {},
+                    onChangeLanguages = { _, _ -> },
+                    onChangeFontSize = { delta ->
+                        state.value = state.value.copy(
+                            settings = state.value.settings.copy(
+                                fontSizeSp = state.value.settings.fontSizeSp + delta
+                            )
+                        )
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithText("20sp").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Increase caption size").performClick()
+        composeRule.onNodeWithText("22sp").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Decrease caption size").performClick()
+        composeRule.onNodeWithText("20sp").assertIsDisplayed()
     }
 
     @Test

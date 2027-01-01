@@ -8,15 +8,17 @@ import com.livecaption.app.metrics.SessionMetrics
 import com.livecaption.app.core.AppConfig
 import com.livecaption.app.data.audio.AudioRecorder
 import com.livecaption.app.data.audio.SegmentationProfile
+import com.livecaption.app.data.audio.SentenceBoundary
 import com.livecaption.app.data.audio.VoiceActivityDetector
 import com.livecaption.app.data.models.ModelManager
 import com.livecaption.app.data.repository.DataStoreSettingsRepository
 import com.livecaption.app.data.repository.InMemoryCaptionRepository
 import com.livecaption.app.data.speech.AsrThreadTuner
-import com.livecaption.app.data.translation.BergamotTranslator
 import com.livecaption.app.domain.engine.TextTranslationEngine
 import com.livecaption.app.data.speech.CaptionStabilizer
 import com.livecaption.app.data.speech.SherpaRecognizer
+import com.livecaption.app.data.speech.TwoStageRecognizer
+import com.livecaption.app.data.translation.BergamotTranslator
 import com.livecaption.app.domain.repository.CaptionRepository
 import com.livecaption.app.domain.repository.SettingsRepository
 import com.livecaption.app.service.CaptionPipeline
@@ -99,12 +101,10 @@ object AppContainer {
                 ) else null
                 val modelsDir = File(appContext.filesDir, AppConfig.MODELS_DIR_NAME)
                 val vadModel = File(modelsDir, "silero-vad/silero_vad.onnx")
-                val asrSpec = modelManager.resolveAsrModel(initialSettings.preferQualityModel)
-                val asrDir = File(modelsDir, asrSpec.id)
-                val encoderFile = asrSpec.files.firstOrNull { "encoder" in it.name }?.name ?: "tiny-encoder.int8.onnx"
-                val decoderFile = asrSpec.files.firstOrNull { "decoder" in it.name }?.name ?: "tiny-decoder.int8.onnx"
-                val tokensFile = asrSpec.files.firstOrNull { "tokens" in it.name }?.name ?: "tiny-tokens.txt"
                 val lowRam = appContext.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+                val asrSpec = modelManager.resolveAsrModel(initialSettings.preferQualityModel, isLowRam = lowRam)
+                val fastSpec = if (initialSettings.preferQualityModel && !lowRam)
+                    modelManager.resolveAsrModel(preferQuality = false, isLowRam = false) else asrSpec
                 val numThreads = AsrThreadTuner.selectNumThreads(
                     isLowRam = lowRam,
                     availableProcessors = Runtime.getRuntime().availableProcessors(),
@@ -114,6 +114,7 @@ object AppContainer {
                 val pacer = PartialDecodePacer(
                     if (lowRam) AppConfig.LOW_RAM_PARTIAL_DECODE_INTERVAL_MS else AppConfig.PARTIAL_DECODE_INTERVAL_MS
                 )
+                val sentenceBoundary = SentenceBoundary()
                 val segmentationProfile = SegmentationProfile.forCondition(
                     language = initialSettings.sourceLanguage,
                     noisyEnvironment = initialSettings.noisyEnvironment
@@ -123,27 +124,27 @@ object AppContainer {
                     enableNoiseSuppressor = initialSettings.noisyEnvironment
                 )
                 val vad = VoiceActivityDetector(vadModel.absolutePath, metrics, segmentationProfile)
-                val recognizer = SherpaRecognizer(
-                    File(asrDir, encoderFile).absolutePath,
-                    File(asrDir, decoderFile).absolutePath,
-                    File(asrDir, tokensFile).absolutePath,
-                    metrics,
-                    numThreads = numThreads
-                )
-                val translation = needed.firstOrNull { it.type == "translation" }
-                val translator = if (translation == null) {
-                    TextTranslationEngine { error("English captions do not require translation") }
+                fun whisper(spec: ModelManager.ModelSpec): SherpaRecognizer {
+                    val directory = File(modelsDir, spec.id)
+                    fun path(part: String) = File(directory, spec.files.first { part in it.name }.name).absolutePath
+                    return SherpaRecognizer(path("encoder"), path("decoder"), path("tokens"), metrics, numThreads)
+                }
+                val recognizer = if (fastSpec.id == asrSpec.id) whisper(asrSpec)
+                    else TwoStageRecognizer(whisper(fastSpec), whisper(asrSpec))
+                val translator: TextTranslationEngine = if (initialSettings.sourceLanguage == initialSettings.targetLanguage) {
+                    TextTranslationEngine { it }
                 } else {
-                    val directory = File(modelsDir, translation.id)
-                    BergamotTranslator(appContext, translation.files.associate {
-                        it.name.substringBefore('.') to File(directory, it.name)
+                    val spec = needed.first { it.type == "translation" }
+                    val directory = File(modelsDir, spec.id)
+                    BergamotTranslator(appContext, spec.files.associate { file ->
+                        file.name.substringBefore('.') to File(directory, file.name)
                     })
                 }
                 CaptionPipeline(
                     segmentSource = { session ->
                         vad.segments(session, recorder.frames().onEach {
                             captionRepository.setAudioLevel(it.rmsLevel)
-                        }, pacer::intervalForSnapshot)
+                        }, pacer::intervalForSnapshot, sentenceBoundary::endsSentence)
                     },
                     stopCapture = recorder::stop,
                     resetCapture = recorder::reset,
@@ -151,7 +152,8 @@ object AppContainer {
                     stabilizer = CaptionStabilizer(), translator = translator,
                     captionRepository = captionRepository,
                     settingsProvider = { initialSettings }, scope = scope,
-                    metrics = metrics, modelVerificationMs = verificationMs, partialPacer = pacer
+                    metrics = metrics, modelVerificationMs = verificationMs, partialPacer = pacer,
+                    onRecognizedText = sentenceBoundary::update
                 )
             }
         } catch (e: Exception) {

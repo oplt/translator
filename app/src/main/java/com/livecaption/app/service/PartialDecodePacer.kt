@@ -4,14 +4,16 @@ import com.livecaption.app.core.AppConfig
 
 /** A single recognition worker updates the cadence read by the VAD worker. */
 class PartialDecodePacer(private val baseMs: Int = AppConfig.PARTIAL_DECODE_INTERVAL_MS) {
-    @Volatile private var partialInFlight = false
+    @Volatile private var inferenceInFlight = false
+    @Volatile private var behind = false
     @Volatile private var intervalMs = baseMs
     private var queueAgeMs = 0L
 
-    fun intervalForSnapshot(): Int? = if (partialInFlight) null else intervalMs
+    fun intervalForSnapshot(): Int? = if (inferenceInFlight || behind) null else intervalMs
 
     fun reset() {
-        partialInFlight = false
+        inferenceInFlight = false
+        behind = false
         intervalMs = baseMs
         queueAgeMs = 0L
     }
@@ -20,16 +22,19 @@ class PartialDecodePacer(private val baseMs: Int = AppConfig.PARTIAL_DECODE_INTE
         queueAgeMs = ageNanos / 1_000_000L
     }
 
-    internal fun begin(partial: Boolean) {
-        partialInFlight = partial
+    internal fun begin() {
+        inferenceInFlight = true
     }
 
     internal fun end(requestNanos: Long) {
         val requestMs = requestNanos / 1_000_000L
+        // Full Whisper snapshots are optional. Reserve inference for complete phrases
+        // when even one request exceeds the maximum partial cadence.
+        behind = requestMs + queueAgeMs >= AppConfig.MAX_PARTIAL_DECODE_INTERVAL_MS
         val observedMs = (requestMs + requestMs / 4 + queueAgeMs)
             .coerceIn(baseMs.toLong(), AppConfig.MAX_PARTIAL_DECODE_INTERVAL_MS.toLong()).toInt()
         // Back off immediately, then recover gradually once inference catches up.
         intervalMs = maxOf(observedMs, (3 * intervalMs + observedMs) / 4)
-        partialInFlight = false
+        inferenceInFlight = false
     }
 }

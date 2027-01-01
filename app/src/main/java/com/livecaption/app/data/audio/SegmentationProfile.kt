@@ -11,7 +11,8 @@ data class SegmentationProfile(
     val preRollMs: Int = AppConfig.VAD_PRE_ROLL_MS,
     val retainShortContinuation: Boolean = false,
     val forcedCutOverlapMs: Int = 0,
-    val maxSegmentMs: Int = AppConfig.MAX_SEGMENT_DURATION_MS
+    val maxSegmentMs: Int = AppConfig.MAX_SEGMENT_DURATION_MS,
+    val usePartialPunctuation: Boolean = true
 ) {
     init {
         require(threshold > 0f && threshold <= 1f)
@@ -23,6 +24,7 @@ data class SegmentationProfile(
 
     internal val minSpeechSamples get() = samples(minSpeechMs)
     internal val minSilenceSamples get() = samples(minSilenceMs)
+    internal val sentenceSilenceSamples get() = samples(minOf(minSilenceMs, 256))
     internal val preRollSamples get() = samples(preRollMs)
     internal val maxSegmentSamples get() = samples(maxSegmentMs)
     internal val forcedCutOverlapSamples get() = samples(forcedCutOverlapMs)
@@ -42,18 +44,20 @@ data class SegmentationProfile(
             // wait in quiet conditions, while noisy environments raise threshold and minSpeechMs
             // to reject background babble/pink noise.
             val baseSilenceMs = when (language.bcp47Tag) {
-                "tr", "nl", "de" -> 300
+                "nl" -> 640
+                "tr", "de" -> 300
                 else -> AppConfig.VAD_MIN_SILENCE_DURATION_MS
             }
             return if (noisyEnvironment) {
                 SegmentationProfile(
                     threshold = 0.6f,
                     minSpeechMs = 300,
-                    minSilenceMs = 450,
+                    minSilenceMs = if (language == Language.DUTCH) 640 else 450,
                     preRollMs = 250,
                     retainShortContinuation = true,
                     forcedCutOverlapMs = AppConfig.VAD_FORCED_CUT_OVERLAP_MS,
-                    maxSegmentMs = AppConfig.LIVE_SEGMENT_DURATION_MS
+                    maxSegmentMs = AppConfig.LIVE_SEGMENT_DURATION_MS,
+                    usePartialPunctuation = language != Language.DUTCH
                 )
             } else {
                 SegmentationProfile(
@@ -63,7 +67,8 @@ data class SegmentationProfile(
                     preRollMs = AppConfig.VAD_PRE_ROLL_MS,
                     retainShortContinuation = true,
                     forcedCutOverlapMs = AppConfig.VAD_FORCED_CUT_OVERLAP_MS,
-                    maxSegmentMs = AppConfig.LIVE_SEGMENT_DURATION_MS
+                    maxSegmentMs = AppConfig.LIVE_SEGMENT_DURATION_MS,
+                    usePartialPunctuation = language != Language.DUTCH
                 )
             }
         }

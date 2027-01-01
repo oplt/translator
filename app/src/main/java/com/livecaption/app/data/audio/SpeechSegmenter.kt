@@ -8,7 +8,8 @@ import java.util.UUID
 class SpeechSegmenter(
     private val sessionId: String,
     private val profile: SegmentationProfile = SegmentationProfile(),
-    private val partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS }
+    private val partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS },
+    private val endsSentence: (String) -> Boolean = { false }
 ) {
     private val maxSamples = profile.maxSegmentSamples
     private val buffer = ShortArray(maxSamples)
@@ -24,33 +25,30 @@ class SpeechSegmenter(
     private var revision = 0
     private var lastPartial = 0
     private var nextWindowContinuesSpeech = false
+    private var continuationSilenceSamples = 0
     private var continuesSpeech = false
     private var forcedCutOverlap: ShortArray? = null
 
     fun accept(samples: ShortArray, speech: Boolean, windowStartNanos: Long = 0, endpointClock: () -> Long = { 0 }): List<SpeechSegment> {
         require(samples.size <= 512)
         val results = mutableListOf<SpeechSegment>()
-        if (size == 0) {
-            continuesSpeech = speech && nextWindowContinuesSpeech
-            nextWindowContinuesSpeech = false
-            if (!continuesSpeech) {
-                forcedCutOverlap = null
-            }
-        }
         if (size == 0 && speech) {
+            continuesSpeech = nextWindowContinuesSpeech
+            nextWindowContinuesSpeech = false
+            continuationSilenceSamples = 0
             id = UUID.randomUUID().toString()
             speechStartedNanos = windowStartNanos
-            val overlap = forcedCutOverlap
-            if (continuesSpeech && overlap != null) {
-                forcedCutOverlap = null
-                start = position - overlap.size
+            val overlap = forcedCutOverlap.takeIf { continuesSpeech }
+            forcedCutOverlap = null
+            start = position - preRollSize - (overlap?.size ?: 0)
+            if (overlap != null) {
                 overlap.copyInto(buffer, 0)
                 size = overlap.size
-                // Retained context was already decoded; pace snapshots using new audio.
+            }
+            preRoll.forEach { it.copyInto(buffer, size); size += it.size }
+            if (continuesSpeech) {
+                // Wait for new speech after the retained context and pause.
                 lastPartial = size
-            } else {
-                start = position - preRollSize
-                preRoll.forEach { it.copyInto(buffer, size); size += it.size }
             }
             preRoll.clear()
             preRollSize = 0
@@ -61,14 +59,20 @@ class SpeechSegmenter(
             if (speech) { speechSamples += samples.size; silenceSamples = 0 }
             else silenceSamples += samples.size
             val confirmed = speechConfirmed()
-            val ended = silenceSamples >= profile.minSilenceSamples
+            val pauseSamples = if (profile.usePartialPunctuation && endsSentence(id)) {
+                profile.sentenceSilenceSamples
+            } else {
+                profile.minSilenceSamples
+            }
+            val ended = silenceSamples >= pauseSamples
             // Leave room for the next window, so the allocated buffer is never exceeded.
             if (ended || size > maxSamples - 512) {
                 val forcedCut = !ended
                 if (confirmed) results += snapshot(true, endpointClock(), forcedCut = forcedCut)
                 val canContinue = (profile.retainShortContinuation || profile.forcedCutOverlapSamples > 0) &&
-                    confirmed && forcedCut && speech
+                    confirmed && forcedCut
                 nextWindowContinuesSpeech = canContinue
+                continuationSilenceSamples = if (canContinue) silenceSamples else 0
                 forcedCutOverlap = if (canContinue && profile.forcedCutOverlapSamples > 0) {
                     val overlapCount = minOf(size, profile.forcedCutOverlapSamples)
                     buffer.copyOfRange(size - overlapCount, size)
@@ -86,8 +90,17 @@ class SpeechSegmenter(
         } else {
             preRoll.addLast(samples.copyOf())
             preRollSize += samples.size
-            val maxPreRoll = profile.preRollSamples
-            while (preRollSize > maxPreRoll) preRollSize -= preRoll.removeFirst().size
+            if (nextWindowContinuesSpeech) {
+                continuationSilenceSamples += samples.size
+                if (continuationSilenceSamples >= profile.minSilenceSamples) {
+                    nextWindowContinuesSpeech = false
+                    forcedCutOverlap = null
+                }
+            }
+            val maxPreRoll = if (nextWindowContinuesSpeech) profile.minSilenceSamples else profile.preRollSamples
+            // Preserve space for the overlap and the first new frame for all supported profiles.
+            val preRollLimit = minOf(maxPreRoll, maxSamples - (forcedCutOverlap?.size ?: 0) - 512)
+            while (preRollSize > preRollLimit) preRollSize -= preRoll.removeFirst().size
         }
         position += samples.size
         return results
@@ -100,6 +113,7 @@ class SpeechSegmenter(
         preRoll.clear()
         preRollSize = 0
         nextWindowContinuesSpeech = false
+        continuationSilenceSamples = 0
         forcedCutOverlap = null
         return result
     }

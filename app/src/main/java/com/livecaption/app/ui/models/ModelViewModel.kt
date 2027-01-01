@@ -3,6 +3,7 @@ package com.livecaption.app.ui.models
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.livecaption.app.data.models.ModelManager
+import com.livecaption.app.data.models.ModelRequirements
 import com.livecaption.app.di.AppContainer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -12,16 +13,18 @@ data class ModelUiState(
     val installed: Set<String> = emptySet(),
     val downloading: String? = null,
     val progress: ModelManager.DownloadProgress? = null,
-    val error: String? = null
+    val error: String? = null,
+    val isLowRam: Boolean = false
 ) {
-    val allInstalled: Boolean get() = models.isNotEmpty() && models.all { it.id in installed }
+    val missingRequired: List<ModelManager.ModelSpec> get() = ModelRequirements.missing(models, installed, isLowRam)
+    val allInstalled: Boolean get() = ModelRequirements.isSatisfied(models, installed, isLowRam)
     val installedCount: Int get() = models.count { it.id in installed }
     val totalSizeMb: Long get() = models.sumOf { m -> m.files.sumOf { it.sizeBytes ?: 0L } } / 1_000_000L
 }
 
 class ModelViewModel : ViewModel() {
     private val manager = AppContainer.modelManager
-    private val _state = MutableStateFlow(ModelUiState())
+    private val _state = MutableStateFlow(ModelUiState(isLowRam = manager.isLowRamDevice))
     val state = _state.asStateFlow()
     private var downloadJob: Job? = null
 

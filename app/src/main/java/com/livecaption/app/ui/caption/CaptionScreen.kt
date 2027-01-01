@@ -18,7 +18,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.livecaption.app.core.AppError
 import com.livecaption.app.domain.model.Language
 import com.livecaption.app.domain.model.SessionState
@@ -218,6 +220,20 @@ fun CaptionScreen(
                     ) {
                         Text("A−", style = MaterialTheme.typography.labelMedium)
                     }
+                    Text(
+                        text = "${state.settings.fontSizeSp}sp",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = state.settings.fontSizeSp.sp,
+                            lineHeight = (state.settings.fontSizeSp * 1.2f).sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .widthIn(min = 36.dp)
+                            .semantics { contentDescription = "Caption font size ${state.settings.fontSizeSp}sp" },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                     OutlinedButton(
                         onClick = { onChangeFontSize(2) },
                         enabled = state.settings.fontSizeSp < 32,
@@ -465,7 +481,7 @@ private fun ReadyEmptyState(sourceLanguage: Language) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Tap Start listening below to caption speech on your device.",
+            text = "Tap the microphone button below to caption speech on your device.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface
         )

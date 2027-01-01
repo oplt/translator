@@ -86,12 +86,12 @@ fun ModelScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Live captions and English translation, processed on your device.",
+                        text = "Offline speech recognition and live captions.",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "${state.installedCount} of ${state.models.size} models installed · ${state.totalSizeMb} MB total. Downloads use the internet once; recognition and translation run offline.",
+                        text = "${state.installedCount} of ${state.models.size} models installed · ${state.totalSizeMb} MB total. Downloads use the internet once; speech recognition runs offline.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -104,7 +104,7 @@ fun ModelScreen(
                                 .padding(top = 4.dp)
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("Download all (${state.totalSizeMb} MB)")
+                            Text("Download required models")
                         }
                     }
                 }
@@ -170,7 +170,7 @@ fun ModelScreen(
                                 shape = RoundedCornerShape(999.dp)
                             ) {
                                 Text(
-                                    text = if (isInstalled) "Installed" else "Required",
+                                    text = if (isInstalled) "Installed" else if (model.type == "asr") "Speech model" else if (model.required) "Required" else "Optional",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isInstalled) {
                                         MaterialTheme.colorScheme.onPrimaryContainer

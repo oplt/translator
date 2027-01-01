@@ -20,8 +20,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.livecaption.app.data.models.ModelManager
 import com.livecaption.app.domain.model.UserSettings
 import com.livecaption.app.ui.models.ModelUiState
@@ -101,7 +103,8 @@ fun SettingsScreen(
                     canDecrease = settings.fontSizeSp > 10,
                     canIncrease = settings.fontSizeSp < 32,
                     onDecrease = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp - 2).coerceAtLeast(10)) } },
-                    onIncrease = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp + 2).coerceAtMost(32)) } }
+                    onIncrease = { onUpdate { it.copy(fontSizeSp = (it.fontSizeSp + 2).coerceAtMost(32)) } },
+                    valueFontSizeSp = settings.fontSizeSp
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 StepperRow(
@@ -135,17 +138,6 @@ fun SettingsScreen(
                     checked = settings.noisyEnvironment,
                     onChange = { checked -> onUpdate { it.copy(noisyEnvironment = checked) } }
                 )
-                val hasQualityModel = modelState.models.any { it.type == "asr" && it.tier == "quality" }
-                if (hasQualityModel) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    SettingSwitch(
-                        label = "Prefer quality speech model",
-                        subtitle = "Uses Whisper Base when installed. Switch off to use faster Whisper Tiny.",
-                        checked = settings.preferQualityModel,
-                        onChange = { checked -> onUpdate { it.copy(preferQualityModel = checked) } }
-                    )
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 StepperRow(
                     label = "Recognition threads",
                     valueText = if (settings.asrThreadsOverride == 0) "Auto" else "${settings.asrThreadsOverride}",
@@ -174,7 +166,17 @@ fun SettingsScreen(
 
             // 4. Offline models
             SettingsSection("Offline models", Icons.Filled.Download) {
-                modelState.models.forEach { model ->
+                SettingSwitch(
+                    label = "Prefer higher caption accuracy",
+                    subtitle = "Use a faster model for live text and the best installed model for final captions when possible.",
+                    checked = settings.preferQualityModel,
+                    enabled = !sessionActive,
+                    onChange = { checked -> onUpdate { it.copy(preferQualityModel = checked) } }
+                )
+                val visibleModels = modelState.models.filter {
+                    it.type != "translation" || it.isNeededFor(settings.sourceLanguage)
+                }
+                visibleModels.forEach { model ->
                     ModelSettingsRow(
                         model = model,
                         installed = model.id in modelState.installed,
@@ -328,7 +330,8 @@ private fun SettingSwitch(
     label: String,
     subtitle: String? = null,
     checked: Boolean,
-    onChange: (Boolean) -> Unit
+    onChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -350,7 +353,8 @@ private fun SettingSwitch(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label })
     }
 }
 
@@ -363,7 +367,8 @@ private fun StepperRow(
     canDecrease: Boolean,
     canIncrease: Boolean,
     onDecrease: () -> Unit,
-    onIncrease: () -> Unit
+    onIncrease: () -> Unit,
+    valueFontSizeSp: Int? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -372,11 +377,13 @@ private fun StepperRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (valueFontSizeSp == null) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -389,6 +396,22 @@ private fun StepperRow(
                 modifier = Modifier.heightIn(min = 40.dp)
             ) {
                 Text(decreaseLabel)
+            }
+            if (valueFontSizeSp != null) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = valueFontSizeSp.sp,
+                        lineHeight = (valueFontSizeSp * 1.2f).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .widthIn(min = 44.dp)
+                        .semantics { contentDescription = "Caption font size $valueText" },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
             OutlinedButton(
                 onClick = onIncrease,

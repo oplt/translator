@@ -24,6 +24,10 @@ class BergamotSmokeTest {
             assertEquals("very good", translator.translate("Heel goed.").trim().trimEnd('.').lowercase())
             val station = translator.translate("Waar is het station?").trim().lowercase()
             assertTrue(station in setOf("where is the station?", "where's the station?"))
+            val exercise = translator.translate("We weten dat er nog een veel grotere oefening moest volgen.").lowercase()
+            assertTrue(exercise, exercise.contains("we know") && exercise.contains("bigger exercise"))
+            val departure = translator.translate("De trein vertrekt om half tien.")
+            assertTrue(departure, departure.contains("9:30"))
         } finally {
             translator.release()
         }

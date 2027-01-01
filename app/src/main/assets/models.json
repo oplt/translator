@@ -42,6 +42,35 @@
       ]
     },
     {
+      "id": "whisper-small-multilingual-int8",
+      "type": "asr",
+      "displayName": "Whisper Small Multilingual (INT8)",
+      "license": "MIT",
+      "required": false,
+      "tier": "quality",
+      "requiresHighMemory": true,
+      "files": [
+        {
+          "name": "small-decoder.int8.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-decoder.int8.onnx",
+          "sizeBytes": 262226114,
+          "sha256": "acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee"
+        },
+        {
+          "name": "small-encoder.int8.onnx",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-encoder.int8.onnx",
+          "sizeBytes": 112442483,
+          "sha256": "4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9"
+        },
+        {
+          "name": "small-tokens.txt",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-tokens.txt",
+          "sizeBytes": 816730,
+          "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
+        }
+      ]
+    },
+    {
       "id": "whisper-base-multilingual-int8",
       "type": "asr",
       "displayName": "Whisper Base Multilingual (INT8)",
@@ -74,7 +103,7 @@
       "type": "translation",
       "displayName": "Bergamot (Dutch → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.nlen.intgemm.alphas.bin",
@@ -101,7 +130,7 @@
       "type": "translation",
       "displayName": "Bergamot (Turkish → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.tren.intgemm.alphas.bin",
@@ -128,7 +157,7 @@
       "type": "translation",
       "displayName": "Bergamot (German → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.deen.intgemm.alphas.bin",
@@ -155,7 +184,7 @@
       "type": "translation",
       "displayName": "Bergamot (French → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.fren.intgemm.alphas.bin",
@@ -182,7 +211,7 @@
       "type": "translation",
       "displayName": "Bergamot (Spanish → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.esen.intgemm.alphas.bin",
@@ -209,7 +238,7 @@
       "type": "translation",
       "displayName": "Bergamot (Italian → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.iten.intgemm.alphas.bin",
@@ -236,7 +265,7 @@
       "type": "translation",
       "displayName": "Bergamot (Portuguese → English)",
       "license": "MPL-2.0",
-      "required": false,
+      "required": true,
       "files": [
         {
           "name": "model.pten.intgemm.alphas.bin",

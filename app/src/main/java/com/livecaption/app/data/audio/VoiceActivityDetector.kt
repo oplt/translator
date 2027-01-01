@@ -22,7 +22,8 @@ class VoiceActivityDetector(
     fun segments(
         sessionId: String,
         frames: Flow<AudioFrame>,
-        partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS }
+        partialIntervalMs: () -> Int? = { AppConfig.PARTIAL_DECODE_INTERVAL_MS },
+        endsSentence: (String) -> Boolean = { false }
     ): Flow<SpeechSegment> = flow {
         fun now() = metrics?.now() ?: 0L
         val loadStart = now()
@@ -31,7 +32,7 @@ class VoiceActivityDetector(
             sampleRate = AppConfig.SAMPLE_RATE_HZ, numThreads = 1
         ))
         metrics?.elapsed("vad_model_load_ms", loadStart)
-        val segmenter = SpeechSegmenter(sessionId, profile, partialIntervalMs)
+        val segmenter = SpeechSegmenter(sessionId, profile, partialIntervalMs, endsSentence)
         val window = ShortArray(512)
         // Owned exclusively by this single sequential collector; safe to reuse across windows.
         val floatWindow = FloatArray(512)

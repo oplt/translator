@@ -28,7 +28,8 @@ class CaptionPipeline(
     private val resetCapture: () -> Unit = {},
     private val metrics: SessionMetrics? = null,
     private val modelVerificationMs: Long? = null,
-    private val partialPacer: PartialDecodePacer = PartialDecodePacer()
+    private val partialPacer: PartialDecodePacer = PartialDecodePacer(),
+    private val onRecognizedText: (String, String) -> Unit = { _, _ -> }
 ) {
     private val lifecycleMutex = Mutex()
     private var pipelineJob: Job? = null
@@ -99,13 +100,10 @@ class CaptionPipeline(
                         recognition.items.collect { segment ->
                             if (obsoletePartial(segment, recognition)) return@collect
                             val result = recognize(segment)
-                            // A queued final must not hide text that has already been decoded.
-                            if (!segment.isFinal && recognition.hasPendingPartial(segment.segmentId)) {
-                                metrics?.count("recognition_partial_stale")
-                                return@collect
-                            }
+                            // Publish completed work even when a newer snapshot is waiting.
                             if (segment.isFinal) metrics?.count("final_segments_decoded")
                             val caption = stabilizer.stabilize(result, settings.targetLanguage)
+                            if (!segment.isFinal && caption != null) onRecognizedText(segment.segmentId, result.text)
                             if (caption == null) {
                                 if (segment.isFinal) captionRepository.discardPartial(
                                     segment.sessionId, segment.segmentId, segment.revision
@@ -124,7 +122,7 @@ class CaptionPipeline(
                             }
                             // A queued final will translate the complete phrase.
                             if (segment.isFinal || !recognition.hasPending(segment.segmentId)) {
-                                translations.submit(caption, published, settings.translatePartials)
+                                translations.submit(caption, published, settings.translatePartials, segment)
                             }
                         }
                     } finally { translations.close() }
@@ -179,7 +177,7 @@ class CaptionPipeline(
     private suspend fun recognize(segment: SpeechSegment): RecognitionResult {
         val requestStart = metrics?.now() ?: 0L
         val started = System.nanoTime()
-        partialPacer.begin(partial = !segment.isFinal)
+        partialPacer.begin()
         return try {
             recognizer.recognize(segment).also { metrics?.elapsed("recognition_request_ms", requestStart) }
         } finally {
