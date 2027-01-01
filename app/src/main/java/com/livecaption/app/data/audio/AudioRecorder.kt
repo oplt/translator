@@ -116,6 +116,7 @@ class AudioRecorder(
                 totalSamples += read
                 val timestampMs = totalSamples * 1000 / AppConfig.SAMPLE_RATE_HZ
 
+                val emitStarted = System.nanoTime()
                 emit(
                     AudioFrame(
                         sampleRateHz = AppConfig.SAMPLE_RATE_HZ,
@@ -125,6 +126,12 @@ class AudioRecorder(
                         capturedNanos = captured
                     )
                 )
+                if (System.nanoTime() - emitStarted >= AppConfig.AUDIO_FRAME_BACKPRESSURE_LIMIT_MS * 1_000_000L) {
+                    metrics?.count("capture_backpressure_stops")
+                    throw AudioCaptureException(AppError.AudioCaptureFailure(
+                        "Audio processing could not keep up. Some audio may have been missed. Start again with a faster speech model."
+                    ))
+                }
             }
         } catch (e: SecurityException) {
             throw AudioCaptureException(AppError.MicrophonePermissionDenied)

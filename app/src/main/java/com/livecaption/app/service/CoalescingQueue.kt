@@ -98,6 +98,8 @@ internal class CoalescingQueue<T>(
 
     fun hasPending(key: String): Boolean = synchronized(lock) { key in pending }
 
+    fun hasPendingFinals(): Boolean = synchronized(lock) { pending.values.any { !it.partial } }
+
     fun hasPendingPartial(key: String): Boolean = synchronized(lock) { pending[key]?.partial == true }
 
     val items = flow {

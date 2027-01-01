@@ -10,6 +10,7 @@ import com.livecaption.app.domain.model.SpeechSegment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 
@@ -38,8 +39,12 @@ class VoiceActivityDetector(
         val floatWindow = FloatArray(512)
         var filled = 0
         var windowStart = 0L
+        var sourceFailure: Exception? = null
         try {
-            frames.collect { frame ->
+            frames.catch { error ->
+                if (error !is Exception) throw error
+                sourceFailure = error
+            }.collect { frame ->
                 require(frame.sampleRateHz == AppConfig.SAMPLE_RATE_HZ)
                 var offset = 0
                 while (offset < frame.samples.size) {
@@ -53,7 +58,9 @@ class VoiceActivityDetector(
                     offset += count
                     if (filled == window.size) {
                         for (i in 0 until 512) floatWindow[i] = window[i] / 32768f
+                        val vadStart = now()
                         val probability = vad.compute(floatWindow)
+                        metrics?.elapsed("vad_compute_ms", vadStart)
                         metrics?.elapsed("capture_to_vad_ms", frame.capturedNanos)
                         segmenter.accept(window, probability >= profile.threshold, windowStart, ::now)
                             .forEach { emit(it) }
@@ -68,6 +75,7 @@ class VoiceActivityDetector(
                     .forEach { emit(it) }
             }
             segmenter.flush(::now)?.let { emit(it) }
+            sourceFailure?.let { throw it }
         } finally {
             vad.release()
         }

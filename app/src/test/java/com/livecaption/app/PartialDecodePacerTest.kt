@@ -7,6 +7,18 @@ import org.junit.Test
 
 class PartialDecodePacerTest {
     @Test
+    fun queuedFinalsSuppressNewPartialSnapshotsUntilBacklogClears() {
+        val pacer = PartialDecodePacer()
+        var finalsWaiting = true
+        pacer.trackFinalBacklog { finalsWaiting }
+        assertNull(pacer.intervalForSnapshot())
+        finalsWaiting = false
+        assertNotNull(pacer.intervalForSnapshot())
+        pacer.reset()
+        finalsWaiting = true
+        assertNotNull(pacer.intervalForSnapshot())
+    }
+    @Test
     fun slowInferenceFallsBackToCompleteFinalsAndRecoversWhenItCatchesUp() {
         val pacer = PartialDecodePacer()
         pacer.begin()

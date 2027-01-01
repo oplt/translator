@@ -7,15 +7,20 @@ class PartialDecodePacer(private val baseMs: Int = AppConfig.PARTIAL_DECODE_INTE
     @Volatile private var inferenceInFlight = false
     @Volatile private var behind = false
     @Volatile private var intervalMs = baseMs
+    @Volatile private var hasFinalBacklog: (() -> Boolean)? = null
     private var queueAgeMs = 0L
 
-    fun intervalForSnapshot(): Int? = if (inferenceInFlight || behind) null else intervalMs
+    fun intervalForSnapshot(): Int? =
+        if (inferenceInFlight || behind || hasFinalBacklog?.invoke() == true) null else intervalMs
+
+    internal fun trackFinalBacklog(check: () -> Boolean) { hasFinalBacklog = check }
 
     fun reset() {
         inferenceInFlight = false
         behind = false
         intervalMs = baseMs
         queueAgeMs = 0L
+        hasFinalBacklog = null
     }
 
     internal fun dequeued(ageNanos: Long) {

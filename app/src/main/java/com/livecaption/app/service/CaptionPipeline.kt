@@ -55,9 +55,11 @@ class CaptionPipeline(
         ) { it.segmentId }
         var overloaded = false
         var rejectedFinal = false
+        var captureFailure: Exception? = null
         stabilizer.clearAll()
         try {
             partialPacer.reset()
+            partialPacer.trackFinalBacklog(recognition::hasPendingFinals)
             resetCapture()
             val settings = settingsProvider()
             val prepareStart = metrics?.now() ?: 0L
@@ -70,7 +72,8 @@ class CaptionPipeline(
                 launch {
                     try {
                         segmentSource(sessionId).collect { segment ->
-                            if (!segment.isFinal && (overloaded || partialPacer.intervalForSnapshot() == null)) {
+                            if (!segment.isFinal && (overloaded || recognition.hasPendingFinals() ||
+                                    partialPacer.intervalForSnapshot() == null)) {
                                 metrics?.count("recognition_partial_skipped")
                                 return@collect
                             }
@@ -92,6 +95,11 @@ class CaptionPipeline(
                                 }
                             }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        captureFailure = e
+                        stopCapture()
                     } finally { recognition.close() }
                 }
                 launch {
@@ -129,9 +137,10 @@ class CaptionPipeline(
                 }
                 launch { translations.run(warmUp = settings.sourceLanguage != settings.targetLanguage) }
             }
+            captureFailure?.let { throw it }
             check(!overloaded) {
-                if (rejectedFinal) "Speech recognition fell behind. Some recent speech could not be captioned."
-                else "Speech recognition fell behind and stopped listening. Start again to continue."
+                if (rejectedFinal) "Speech recognition fell behind. Some recent speech could not be captioned. Try a faster speech model."
+                else "Speech recognition fell behind and stopped listening. Start again with a faster speech model."
             }
         } catch (e: CancellationException) {
             throw e
@@ -154,6 +163,7 @@ class CaptionPipeline(
                     ))
                 }
                 recognition.cancel()
+                partialPacer.reset()
                 stabilizer.clearAll()
                 // A cancelled or timed-out drain must not leave translations pending forever.
                 captionRepository.captions.value.filter {
@@ -191,13 +201,21 @@ class CaptionPipeline(
     suspend fun stop() = finish(SessionState.Idle)
 
     private suspend fun finish(state: SessionState) = lifecycleMutex.withLock {
-        val preparing = captionRepository.sessionState.value == SessionState.Preparing
-        captionRepository.setSessionState(SessionState.Stopping)
+        val previousState = captionRepository.sessionState.value
+        val preparing = previousState == SessionState.Preparing
+        if (previousState !is SessionState.FatalError) captionRepository.setSessionState(SessionState.Stopping)
         stopCapture()
         val job = pipelineJob
         // Finish endpointing and queued finals on ordinary Stop/Pause, with a bounded drain.
         if (preparing) job?.cancelAndJoin()
-        else if (withTimeoutOrNull(15_000) { job?.join(); true } == null) job?.cancelAndJoin()
+        else if (withTimeoutOrNull(AppConfig.SESSION_DRAIN_TIMEOUT_MS) { job?.join(); true } == null) {
+            job?.cancelAndJoin()
+            if (captionRepository.sessionState.value !is SessionState.FatalError) {
+                captionRepository.setSessionState(SessionState.FatalError(AppError.ResourceFailure(
+                    "caption session", "Processing timed out while stopping. Some speech or translations may be missing."
+                )))
+            }
+        }
         pipelineJob = null
         captionRepository.setAudioLevel(0f)
         if (captionRepository.sessionState.value !is SessionState.FatalError) {

@@ -41,16 +41,19 @@ object AppConfig {
     const val TRANSLATION_DEBOUNCE_MS = 400
 
     // Bounded queue capacities
-    const val AUDIO_FRAME_QUEUE_CAPACITY = 64
-    const val RECOGNITION_RESULT_QUEUE_CAPACITY = 16
-    const val RECOGNITION_QUEUE_MAX_BYTES = 2 * 1024 * 1024
+    // Five seconds of PCM frame headroom and up to 4 MiB of finalized phrase audio.
+    const val AUDIO_FRAME_QUEUE_CAPACITY = 250
+    const val AUDIO_FRAME_BACKPRESSURE_LIMIT_MS = 100L
+    const val RECOGNITION_RESULT_QUEUE_CAPACITY = 80
+    const val RECOGNITION_QUEUE_MAX_BYTES = 4 * 1024 * 1024
     // Keep headroom for audio buffered before capture receives a stop request.
-    const val RECOGNITION_DRAIN_RESERVE_ITEMS = 3
+    const val RECOGNITION_DRAIN_RESERVE_ITEMS = 16
     const val RECOGNITION_DRAIN_RESERVE_BYTES =
         2 * SAMPLE_RATE_HZ * BYTES_PER_SAMPLE * (MAX_SEGMENT_DURATION_MS / 1000)
     const val VAD_SEGMENT_QUEUE_CAPACITY = 1
     const val TRANSLATION_QUEUE_CAPACITY = RECOGNITION_RESULT_QUEUE_CAPACITY + 1
     const val TRANSLATION_QUEUE_MAX_BYTES = 4 * 1024 * 1024
+    const val SESSION_DRAIN_TIMEOUT_MS = 120_000L
 
     // Bounded caption history
     const val MAX_CAPTION_HISTORY_SIZE = 500

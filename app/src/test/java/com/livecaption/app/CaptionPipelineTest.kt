@@ -187,6 +187,42 @@ class CaptionPipelineTest {
     }
 
     @Test
+    fun stopDrainsMoreThanFifteenSecondsOfQueuedFinals() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 1_000 }
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            repeat(20) { emit(segment(session, "$it")) }
+        } })
+        pipeline.start()
+        runCurrent()
+        pipeline.stop()
+        assertEquals(20, repo.captions.value.count { it.isFinal })
+        assertEquals(SessionState.Idle, repo.sessionState.value)
+    }
+
+    @Test
+    fun temporaryBacklogPreservesFinalPhrasesAndSkipsOptionalPartials() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 500 }
+        var captured = 0
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            repeat(40) { index ->
+                emit(segment(session, "final$index"))
+                emit(segment(session, "preview$index", final = false))
+                captured++
+                delay(100)
+            }
+        } })
+        pipeline.start()
+        advanceTimeBy(4_001)
+        assertEquals(40, captured)
+        advanceUntilIdle()
+        assertEquals((0 until 40).map { "final$it" }, repo.captions.value.map { it.segmentId })
+        assertTrue(engine.nativeCalls.none { it.startsWith("source:preview") })
+        assertTrue(repo.sessionState.value !is SessionState.FatalError)
+    }
+
+    @Test
     fun finalTranslationBypassesAnOptionalPartialDebounce() = runTest {
         val repo = InMemoryCaptionRepository()
         val engine = Engine()
@@ -303,6 +339,9 @@ class CaptionPipelineTest {
             repo.captions.value.map { it.segmentId })
         assertEquals(1, engine.released)
         assertEquals(0f, repo.audioLevel.value)
+        val failure = repo.sessionState.value
+        pipeline.stop()
+        assertEquals(failure, repo.sessionState.value)
     }
 
     @Test
@@ -367,9 +406,25 @@ class CaptionPipelineTest {
     }
 
     @Test
+    fun captureFailureDrainsAlreadyQueuedFinalsBeforeReportingError() = runTest {
+        val repo = InMemoryCaptionRepository()
+        val engine = Engine().apply { recognitionDelay = 100 }
+        val pipeline = pipeline(this, repo, engine, { session -> flow {
+            repeat(5) { emit(segment(session, "$it")) }
+            error("Audio capture stalled")
+        } })
+        pipeline.start()
+        advanceUntilIdle()
+        assertEquals((0 until 5).map { "$it" }, repo.captions.value.map { it.segmentId })
+        assertTrue(repo.captions.value.all { it.translationStatus == TranslationStatus.COMPLETED })
+        val error = repo.sessionState.value as SessionState.FatalError
+        assertTrue(error.error.toString().contains("Audio capture stalled"))
+    }
+
+    @Test
     fun stopMarksTranslationsThatExceedDrainTimeoutAsFailed() = runTest {
         val repo = InMemoryCaptionRepository()
-        val engine = Engine().apply { translationDelay = 60_000 }
+        val engine = Engine().apply { translationDelay = AppConfig.SESSION_DRAIN_TIMEOUT_MS * 2 }
         val pipeline = pipeline(this, repo, engine, { session -> flow {
             emit(segment(session, "a"))
             emit(segment(session, "b"))
@@ -380,7 +435,8 @@ class CaptionPipelineTest {
 
         pipeline.stop()
 
-        assertEquals(SessionState.Idle, repo.sessionState.value)
+        val error = repo.sessionState.value as SessionState.FatalError
+        assertTrue(error.error.toString().contains("timed out"))
         assertEquals(2, repo.captions.value.count { it.translationStatus == TranslationStatus.FAILED })
         assertEquals(1, engine.released)
     }
