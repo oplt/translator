@@ -94,7 +94,11 @@ class GlassesLifecycle(
             status = "Connecting"
         )
         val result = try {
-            connection.connect()
+            connection.connect().let { outcome ->
+                if (outcome.isSuccess && connection.state.value != GlassesConnectionState.Connected) {
+                    Result.failure(IllegalStateException("Glasses did not become connected"))
+                } else outcome
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

@@ -21,12 +21,20 @@ class AudioSourceTest {
 
     private class FakeAudioSource : AudioSource {
         val framesFlow = MutableSharedFlow<AudioFrame>(extraBufferCapacity = 16)
+        var failAfterFrames: Int? = null
         var starts = 0
         var stops = 0
         var cleanups = 0
 
         override suspend fun start() { starts++ }
-        override fun frames() = framesFlow
+        override fun frames() = flow {
+            var emitted = 0
+            framesFlow.collect { frame ->
+                emit(frame)
+                emitted++
+                if (emitted == failAfterFrames) error("capture stopped")
+            }
+        }
         override suspend fun stop() { stops++ }
         override suspend fun cleanup() { cleanups++ }
     }
@@ -52,20 +60,20 @@ class AudioSourceTest {
     }
 
     @Test
-    fun sourceFailureIsObservableAndStopsCanBeRetried() = runTest {
+    fun sourceFailureIsObservableAndCleanupIsCalled() = runTest {
         val source = FakeAudioSource()
+        source.failAfterFrames = 1
         var failure: Throwable? = null
-
-        val failingFlow = flow<AudioFrame> {
-            emit(frame(0L))
-            throw IllegalStateException("capture stopped")
-        }
-        failingFlow.catch { failure = it }.collect {}
-
         source.start()
+        val received = mutableListOf<AudioFrame>()
+        val collector = launch { source.frames().catch { failure = it }.toList(received) }
+        runCurrent()
+        source.framesFlow.emit(frame(0L))
+        collector.join()
         source.stop()
         source.cleanup()
 
+        assertEquals(listOf(0L), received.map { it.timestampMs })
         assertEquals(1, source.starts)
         assertEquals(1, source.stops)
         assertEquals(1, source.cleanups)

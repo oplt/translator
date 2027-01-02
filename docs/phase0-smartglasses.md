@@ -9,8 +9,10 @@ An Android 37 x86_64 emulator was available through the installed SDK tools.
 The published xg.glass `voice_notes` sample and LiveCaption's simulator adapter
 both ran on it. No physical smart glasses were available. The remaining literal
 success check is live Dutch speech through the emulator's host microphone into
-the complete offline pipeline; this run used recorded Dutch PCM for the native
-pipeline and live simulator microphone PCM for the SDK smoke check.
+the complete offline pipeline; the earlier run used recorded Dutch PCM for the
+native pipeline and live simulator microphone PCM for the SDK smoke check. The
+current emulator has no installed speech models, so the end-to-end live check
+cannot pass in this workspace yet.
 
 ## Simulator integration
 
@@ -92,11 +94,23 @@ display sink and `clear()` removes the text. `Phase0ReplayTest` also checks that
 the final English translation from `CaptionRepository` reaches that sink. This
 is emulator display output, not physical lens rendering.
 
+`Phase0LiveSpeechTest` is the opt-in manual success check. It uses the actual
+simulator microphone as the pipeline source, waits for a final Dutch caption and
+English translation, and checks that the English text reaches the simulator
+display. After it reports that the pipeline is listening, say **“Goedemorgen”**
+into the emulator's enabled host microphone. Install the models from the app's
+Models screen before running it. The test requires the verified
+Silero VAD, base multilingual Whisper, and Dutch-English Bergamot models. An
+explicit run fails if any model is missing; a nonblank but incorrect translation
+also fails. The current emulator run failed at the missing-model prerequisite,
+so the live success criterion remains open.
+
 Run the app tests after installing the debug app and test APK on an emulator:
 
 ```sh
 adb shell am instrument -w -e class com.livecaption.app.XgGlassSimulatorSmokeTest com.livecaption.app.test/androidx.test.runner.AndroidJUnitRunner
 adb shell am instrument -w -e class com.livecaption.app.Phase0ReplayTest -e phase0Replay true com.livecaption.app.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.livecaption.app.Phase0LiveSpeechTest -e phase0Live true com.livecaption.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 ## Rokid and Even G1 feasibility

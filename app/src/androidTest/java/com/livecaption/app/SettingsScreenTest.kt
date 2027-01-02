@@ -3,6 +3,7 @@ package com.livecaption.app
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.livecaption.app.data.models.ModelManager
 import com.livecaption.app.domain.model.UserSettings
@@ -39,5 +40,7 @@ class SettingsScreenTest {
         composeRule.onNodeWithContentDescription("Install Whisper Base Multilingual (INT8)").assertExists()
         composeRule.onNodeWithContentDescription("Install Whisper Small Multilingual (INT8)").assertExists()
         composeRule.onNodeWithContentDescription("Prefer higher caption accuracy").assertIsOn()
+        composeRule.onNodeWithText("Lens update interval").assertExists()
+        composeRule.onNodeWithText("Final caption reading time").assertExists()
     }
 }

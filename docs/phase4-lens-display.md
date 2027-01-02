@@ -8,6 +8,8 @@
 - Stale session/revision rejection and text formatting for bounded line/character limits.
 - New-session, stop, and disconnect display clearing.
 - Final/partial update throttling and final-reading hold.
+- Persist bounded lens update intervals and final-caption reading times in Settings; each new session uses the selected values alongside the existing character and line limits.
+- Delay a rate-limited partial until its write slot, then recheck the latest repository state. A final partial can no longer be discarded permanently just because it arrived during throttling.
 - Pipeline lifecycle integration with `beginSession`, `start`, and `stop`.
 - Resolve same-millisecond caption ties by repository order, so a newer phrase stays current.
 - Use the actual source-language label while a bilingual translation is pending.
@@ -18,6 +20,7 @@
 
 - Focused presenter, display-policy, and lifecycle unit tests and a debug APK build passed.
 - A simulator display test sends partial source text and finalized translation through the presenter, then clears on a new session and rejects an old-session update.
+- A regression test reproduced the discarded-partial behavior before the fix. Settings UI and DataStore tests cover the new lens timing controls.
 
 ## Hardware limitation
 

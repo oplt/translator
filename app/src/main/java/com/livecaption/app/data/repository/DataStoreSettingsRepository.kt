@@ -47,6 +47,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
         val GLASSES_DISPLAY_MODE = stringPreferencesKey("glasses_display_mode")
         val GLASSES_MAX_CHARACTERS = intPreferencesKey("glasses_max_characters")
         val GLASSES_MAX_LINES = intPreferencesKey("glasses_max_lines")
+        val GLASSES_UPDATE_INTERVAL_MS = intPreferencesKey("glasses_update_interval_ms")
+        val GLASSES_FINAL_HOLD_MS = intPreferencesKey("glasses_final_hold_ms")
     }
 
     override val settings: Flow<UserSettings> = context.settingsDataStore.data
@@ -70,6 +72,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.GLASSES_DISPLAY_MODE] = settings.glassesDisplayMode
             prefs[Keys.GLASSES_MAX_CHARACTERS] = settings.glassesMaxCharacters
             prefs[Keys.GLASSES_MAX_LINES] = settings.glassesMaxLines
+            prefs[Keys.GLASSES_UPDATE_INTERVAL_MS] = settings.glassesUpdateIntervalMs
+            prefs[Keys.GLASSES_FINAL_HOLD_MS] = settings.glassesFinalHoldMs
         }
     }
 
@@ -92,6 +96,8 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             prefs[Keys.GLASSES_DISPLAY_MODE] = updated.glassesDisplayMode
             prefs[Keys.GLASSES_MAX_CHARACTERS] = updated.glassesMaxCharacters
             prefs[Keys.GLASSES_MAX_LINES] = updated.glassesMaxLines
+            prefs[Keys.GLASSES_UPDATE_INTERVAL_MS] = updated.glassesUpdateIntervalMs
+            prefs[Keys.GLASSES_FINAL_HOLD_MS] = updated.glassesFinalHoldMs
         }
     }
 
@@ -108,6 +114,10 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             (this[Keys.GLASSES_MAX_CHARACTERS] ?: default.glassesMaxCharacters).coerceIn(20, 320)
         val glassesMaxLines =
             (this[Keys.GLASSES_MAX_LINES] ?: default.glassesMaxLines).coerceIn(1, 8)
+        val glassesUpdateIntervalMs =
+            (this[Keys.GLASSES_UPDATE_INTERVAL_MS] ?: default.glassesUpdateIntervalMs).coerceIn(40, 1_000)
+        val glassesFinalHoldMs =
+            (this[Keys.GLASSES_FINAL_HOLD_MS] ?: default.glassesFinalHoldMs).coerceIn(0, 5_000)
         val glassesDisplayMode = this[Keys.GLASSES_DISPLAY_MODE]?.takeIf {
             it in setOf("TRANSLATION_ONLY", "ORIGINAL_ONLY", "ORIGINAL_AND_TRANSLATION")
         } ?: default.glassesDisplayMode
@@ -133,7 +143,9 @@ class DataStoreSettingsRepository(private val context: Context) : SettingsReposi
             asrThreadsOverride = threadsOverride,
             glassesDisplayMode = glassesDisplayMode,
             glassesMaxCharacters = glassesMaxCharacters,
-            glassesMaxLines = glassesMaxLines
+            glassesMaxLines = glassesMaxLines,
+            glassesUpdateIntervalMs = glassesUpdateIntervalMs,
+            glassesFinalHoldMs = glassesFinalHoldMs
         )
     }
 }

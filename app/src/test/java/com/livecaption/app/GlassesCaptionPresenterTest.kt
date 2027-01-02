@@ -238,6 +238,31 @@ class GlassesCaptionPresenterTest {
     }
 
     @Test
+    fun throttledPartialIsShownWhenUpdateIntervalExpires() = runTest {
+        val repository = InMemoryCaptionRepository()
+        val display = RecordingDisplay()
+        val presenter = GlassesCaptionPresenter(
+            repository, display, this,
+            policy = GlassesDisplayPolicy(updateIntervalMs = 200, finalHoldMs = 0),
+            nowMs = { testScheduler.currentTime }
+        )
+        presenter.beginSession("s1")
+        presenter.start()
+        repository.upsertCaption(caption(revision = 1, translation = "First"))
+        runCurrent()
+
+        advanceTimeBy(40)
+        repository.upsertCaption(caption(revision = 2, translation = "Latest"))
+        runCurrent()
+        assertEquals("First", display.shown.last())
+        advanceTimeBy(160)
+        runCurrent()
+
+        assertEquals("Latest", display.shown.last())
+        presenter.stop()
+    }
+
+    @Test
     fun newSessionDoesNotInheritPreviousFinalHold() = runTest {
         val repository = InMemoryCaptionRepository()
         val display = RecordingDisplay()

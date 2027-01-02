@@ -169,6 +169,36 @@ fun SettingsScreen(
                         onUpdate { it.copy(glassesMaxLines = (it.glassesMaxLines + 1).coerceAtMost(8)) }
                     }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                StepperRow(
+                    label = "Lens update interval",
+                    valueText = "${settings.glassesUpdateIntervalMs} ms",
+                    decreaseLabel = "−",
+                    increaseLabel = "+",
+                    canDecrease = settings.glassesUpdateIntervalMs > 40,
+                    canIncrease = settings.glassesUpdateIntervalMs < 1_000,
+                    onDecrease = {
+                        onUpdate { it.copy(glassesUpdateIntervalMs = (it.glassesUpdateIntervalMs - 40).coerceAtLeast(40)) }
+                    },
+                    onIncrease = {
+                        onUpdate { it.copy(glassesUpdateIntervalMs = (it.glassesUpdateIntervalMs + 40).coerceAtMost(1_000)) }
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                StepperRow(
+                    label = "Final caption reading time",
+                    valueText = "${settings.glassesFinalHoldMs} ms",
+                    decreaseLabel = "−",
+                    increaseLabel = "+",
+                    canDecrease = settings.glassesFinalHoldMs > 0,
+                    canIncrease = settings.glassesFinalHoldMs < 5_000,
+                    onDecrease = {
+                        onUpdate { it.copy(glassesFinalHoldMs = (it.glassesFinalHoldMs - 200).coerceAtLeast(0)) }
+                    },
+                    onIncrease = {
+                        onUpdate { it.copy(glassesFinalHoldMs = (it.glassesFinalHoldMs + 200).coerceAtMost(5_000)) }
+                    }
+                )
             }
 
             // 2. Performance

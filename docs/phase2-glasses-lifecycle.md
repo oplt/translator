@@ -13,6 +13,11 @@
 - Declare Bluetooth permissions for Android 12+ and legacy Bluetooth/location permissions for Android 10–11. The active simulator requests only camera permission at connection time because its SDK binds CameraX and does not scan or connect over Bluetooth or Wi-Fi. A real vendor adapter must request the permissions required by its connection method.
 - Declare and start the microphone foreground service type only. The simulator captures through Android AudioRecord, and no active adapter maintains an external-device connection that needs the `connectedDevice` foreground service type. A future vendor adapter needs a new service-type review and prerequisites before enabling it. The microphone service starts from the visible app action, consistent with Android's background-start restrictions.
 - Bridged the xg.glass SDK connection state into the lifecycle and queued adapter replacement until an active session becomes inactive.
+- Require a successful connect result and a live `Connected` adapter state before exposing microphone or display availability. A success result with a disconnected adapter now leaves a visible error and keeps phone input selected.
+
+## Current verification
+
+`GlassesLifecycleTest` passed, including a regression test that failed before the live-state check. The updated debug app passed all three `XgGlassSimulatorSmokeTest` checks on the Android 37 emulator. Connection and display checks on physical glasses remain open.
 
 ## Not claimed
 

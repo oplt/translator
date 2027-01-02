@@ -34,6 +34,20 @@ class GlassesLifecycleTest {
     }
 
     @Test
+    fun successfulConnectResultWithoutLiveConnectionDoesNotOfferCapture() = runTest {
+        val adapter = object : GlassesConnection by FakeGlassesAdapter() {
+            override suspend fun connect(): Result<Unit> = Result.success(Unit)
+        }
+        val lifecycle = GlassesLifecycle(adapter)
+
+        assertTrue(lifecycle.connect().isFailure)
+        assertEquals(GlassesLifecycleState.Error, lifecycle.state.value.connection)
+        assertFalse(lifecycle.state.value.microphoneAvailable)
+        assertFalse(lifecycle.selectGlasses())
+        assertEquals(GlassesInputSource.PHONE, lifecycle.state.value.inputSource)
+    }
+
+    @Test
     fun replacingAdapterRestoresPhoneSelection() = runTest {
         val first = FakeGlassesAdapter()
         val lifecycle = GlassesLifecycle(first)

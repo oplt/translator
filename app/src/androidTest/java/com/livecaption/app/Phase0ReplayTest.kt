@@ -38,8 +38,9 @@ class Phase0ReplayTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val models = AppContainer.modelManager
-        assumeTrue(listOf("silero-vad", "whisper-base-multilingual-int8", "bergamot-nl-en")
-            .all(models::isInstalled))
+        assertTrue("Install the VAD, base Whisper, and Dutch-English Bergamot models before replay",
+            listOf("silero-vad", "whisper-base-multilingual-int8", "bergamot-nl-en")
+                .all(models::isInstalled))
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         val activity = instrumentation.startActivitySync(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

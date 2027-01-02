@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -37,7 +38,7 @@ class XgGlassSimulatorSmokeTest {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ) as MainActivity
         val displayed = AtomicReference("")
-        val adapter = XgGlassSimulatorAdapter(activity, displayed::set)
+        val adapter = XgGlassSimulatorAdapter(activity, displaySink = displayed::set)
         val repository = InMemoryCaptionRepository()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val presenter = GlassesCaptionPresenter(
@@ -137,7 +138,7 @@ class XgGlassSimulatorSmokeTest {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ) as MainActivity
         val displayed = AtomicReference<String>()
-        val adapter = XgGlassSimulatorAdapter(activity, displayed::set)
+        val adapter = XgGlassSimulatorAdapter(activity, displaySink = displayed::set)
         try {
             runBlocking {
                 withTimeout(15_000) { adapter.connect().getOrThrow() }
@@ -151,6 +152,38 @@ class XgGlassSimulatorSmokeTest {
                 assertEquals(AppConfig.SAMPLE_RATE_HZ, frame.sampleRateHz)
                 assertEquals(AppConfig.FRAME_SAMPLES, frame.samples.size)
                 assertTrue(frame.capturedNanos > 0L)
+            }
+        } finally {
+            runBlocking {
+                adapter.stop()
+                adapter.disconnect()
+            }
+            adapter.releaseObserver()
+            activity.finish()
+        }
+    }
+
+    @Test
+    fun saturatedMicrophoneQueueReportsFailureWithoutDrainingOldAudio() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        val activity = instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ) as MainActivity
+        val adapter = XgGlassSimulatorAdapter(activity, maxQueuedChunks = 32) { }
+        try {
+            runBlocking {
+                withTimeout(15_000) { adapter.connect().getOrThrow() }
+                adapter.start()
+                val failure = runCatching {
+                    withTimeout(5_000) { adapter.frames().collect { delay(300) } }
+                }.exceptionOrNull()
+                assertTrue("Expected a prompt queue-saturation error, got $failure",
+                    failure is IllegalStateException &&
+                        failure.message?.contains("queue saturated") == true &&
+                        failure.message?.contains("Speech may have been missed") == true)
             }
         } finally {
             runBlocking {

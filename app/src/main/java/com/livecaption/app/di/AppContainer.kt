@@ -278,7 +278,9 @@ object AppContainer {
                             else -> GlassesDisplayMode.TRANSLATION_ONLY
                         },
                         maxCharacters = initialSettings.glassesMaxCharacters,
-                        maxLines = initialSettings.glassesMaxLines
+                        maxLines = initialSettings.glassesMaxLines,
+                        updateIntervalMs = initialSettings.glassesUpdateIntervalMs.toLong(),
+                        finalHoldMs = initialSettings.glassesFinalHoldMs.toLong()
                     ),
                     recognizer = recognizer,
                     stabilizer = CaptionStabilizer(), translator = translator,

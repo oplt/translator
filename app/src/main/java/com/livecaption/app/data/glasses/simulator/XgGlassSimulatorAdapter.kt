@@ -37,11 +37,14 @@ import com.xgglass.core.AudioChunk
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class XgGlassSimulatorAdapter(
     activity: AppCompatActivity,
+    private val maxQueuedChunks: Int = 250,
     displaySink: (String) -> Unit
 ) : ReplaceableGlassesConnection, GlassesDisplay, AudioSource {
+    init { require(maxQueuedChunks > 0) }
     private val client = SimulatorGlassesClient(activity, displaySink = displaySink)
     private val observerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<GlassesConnectionState>(
@@ -56,7 +59,7 @@ class XgGlassSimulatorAdapter(
 
     @Volatile
     private var microphoneSession: MicrophoneSession? = null
-    private val captureHealth = GlassesCaptureHealth(maxQueuedFrames = 250)
+    private val captureHealth = GlassesCaptureHealth(maxQueuedFrames = maxQueuedChunks)
     private val captureStopping = AtomicBoolean(false)
 
     init {
@@ -136,17 +139,19 @@ class XgGlassSimulatorAdapter(
                     }
                 }
             }
-            val chunks = Channel<Pair<AudioChunk, Long>>(250)
+            val chunks = Channel<Pair<AudioChunk, Long>>(maxQueuedChunks)
+            val producerFailure = AtomicReference<Throwable?>()
             val producer = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     session.audio.takeWhile { !it.endOfStream }.collect { chunk ->
                         val sent = chunks.trySend(chunk to System.nanoTime())
                         if (sent.isFailure) {
-                            val issue = GlassesCaptureHealthIssue.QueueSaturated(250)
+                            val issue = GlassesCaptureHealthIssue.QueueSaturated(maxQueuedChunks)
                             throw IllegalStateException(glassesHealthMessage(issue))
                         }
                     }
                 } catch (error: Throwable) {
+                    producerFailure.set(error)
                     chunks.close(error)
                 } finally {
                     chunks.close()
@@ -154,10 +159,12 @@ class XgGlassSimulatorAdapter(
             }
             try {
                 while (true) {
+                    producerFailure.get()?.let { throw it }
                     val receive = withTimeoutOrNull(1_500) { chunks.receiveCatching() }
                         ?: throw IllegalStateException(glassesHealthMessage(
                             GlassesCaptureHealthIssue.CallbackStalled
                         ))
+                    producerFailure.get()?.let { throw it }
                     val received = receive.getOrNull()
                     if (received == null) {
                         receive.exceptionOrNull()?.let { throw it }

@@ -153,7 +153,10 @@ class GlassesCaptionPresenter(
                         ) continue
                         now = nowMs()
                     }
-                    if (lastPartialWriteMs?.let { now - it < policy.updateIntervalMs } == true) continue
+                    lastPartialWriteMs?.let { previous ->
+                        val remaining = policy.updateIntervalMs - (now - previous)
+                        if (remaining > 0) delay(remaining)
+                    }
                 }
                 val lastFinal = lastFinalWriteMs
                 if (update.caption.isFinal && lastFinal != null &&
